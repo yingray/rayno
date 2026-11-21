@@ -630,8 +630,9 @@ export class HappyClient implements DemoAdapter {
     });
     this.socket.on('disconnect', () => {
       markRecovery('transport-disconnected');
-      // The socket can miss a delete-session update while it is down.
-      this.fullRefresh = true;
+      // The socket can miss a delete-session update while it is down. The reconnect reads only the changed sessions,
+      // and a complete read in the background finds a deleted session.
+      this.reconcileDue = true;
       this.patch({ connection: 'disconnected' });
     });
     this.socket.on('connect_error', () =>

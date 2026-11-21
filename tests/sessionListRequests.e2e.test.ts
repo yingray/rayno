@@ -113,3 +113,21 @@ test('a reload should read only the changed sessions while the last complete rea
   expect(listReads(reload).length).toBeGreaterThan(0);
   expect(listReads(reload).every((request) => request.path.includes('changedSince='))).toBe(true);
 });
+
+test('a realtime reconnect should read only the changed sessions while the last complete read is recent', async ({ page }) => {
+  // Arrange
+  const server = new HappyServer();
+  await server.install(page);
+  const workspace = new WorkspacePage(page);
+  await workspace.route('/sessions');
+  await expect(workspace.sessionList().getByText('Connected workspace', { exact: true })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const listReads = (from: number) => server.requests.slice(from).filter((request) => request.path.startsWith('/v2/sessions?'));
+  const before = server.requests.length;
+  // Act
+  await server.socket!.close();
+  // Assert
+  await expect.poll(() => listReads(before).length, { timeout: 15000 }).toBeGreaterThan(0);
+  await page.waitForLoadState('networkidle');
+  expect(listReads(before).every((request) => request.path.includes('changedSince='))).toBe(true);
+});

@@ -593,31 +593,50 @@ describe('Happy client protocol', () => {
     expect(reads[1]).toContain('changedSince=870000');
     expect(client.getSnapshot().sessions.map((session) => session.id).sort()).toEqual(['older', 'session']);
   });
-  it('should read every session after a reconnect and remove a session that the server deleted', async () => {
+  it.each([
+    ['1 minute', 60 * 1000, false],
+    ['11 minutes', 11 * 60 * 1000, true],
+  ])('should read the changed sessions after a reconnect %s after the complete read, then remove a deleted session when due',
+    async (_name, later, complete) => {
+      // Arrange
+      const older = { ...session, id: 'older' };
+      let rows = [session, older];
+      fetchMock.mockImplementation(async (url: string) =>
+        url.includes('/v1/machines')
+          ? response([])
+          : url.includes('/v2/sessions')
+            ? response({ sessions: url.includes('changedSince=') ? [] : rows, hasNext: false })
+            : response({ messages: [], hasMore: false }),
+      );
+      await start();
+      rows = [session];
+      const reads = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/v2/sessions'));
+      vi.mocked(Date.now).mockReturnValue(1000000 + later);
+      // Act
+      socket.handlers.get('disconnect')?.();
+      socket.handlers.get('connect')?.();
+      // Assert
+      await vi.waitFor(() => expect(reads()).toHaveLength(complete ? 3 : 2), { interval: 1 });
+      expect(reads()[1]).toContain('changedSince=');
+      if (complete) {
+        expect(reads()[2]).not.toContain('changedSince=');
+        await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(reads()).toHaveLength(2);
+        expect(client.getSnapshot().sessions).toHaveLength(2);
+      }
+    });
+  it('should read every session on a manual retry', async () => {
     // Arrange
-    const older = { ...session, id: 'older' };
-    let rows = [session, older];
-    fetchMock.mockImplementation(async (url: string) =>
-      url.includes('/v1/machines')
-        ? response([])
-        : url.includes('/v2/sessions')
-          ? response({ sessions: url.includes('changedSince=') ? [] : rows, hasNext: false })
-          : response({ messages: [], hasMore: false }),
-    );
     await start();
-    rows = [session];
-    // Act
-    await client.refresh();
-    // Assert
-    expect(client.getSnapshot().sessions).toHaveLength(2);
-    // Act
     socket.handlers.get('disconnect')?.();
-    socket.handlers.get('connect')?.();
+    fetchMock.mockClear();
+    // Act
+    await client.retry();
     // Assert
-    await vi.waitFor(() => expect(client.getSnapshot().sessions.map((session) => session.id)).toEqual(['session']),
-      { interval: 1 });
-    const reads = fetchMock.mock.calls.map(([url]) => url).filter((url) => url.includes('/v2/sessions'));
-    expect(reads.at(-1)).not.toContain('changedSince=');
+    const reads = fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/v2/sessions'));
+    expect(reads).toEqual(['https://happy.test/v2/sessions?limit=200']);
   });
   it('should read a session after a session-event ephemeral so a missed reply becomes unread', async () => {
     // Arrange
