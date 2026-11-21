@@ -180,10 +180,10 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   useEffect(() => publishListedOrder(shortcutIds), [shortcutIds]);
   // The live client scans an older session for unread replies only when its row shows. Report the rows near the screen.
   useEffect(() => {
-    const root = rows.current;
-    if (!live || !root || typeof IntersectionObserver === 'undefined') return;
+    if (!live || typeof IntersectionObserver === 'undefined') return;
     const visible = new Map<Element, string>();
     let reported = new Set<string>();
+    // The viewport root applies the clip of the list box too. A list box root can count the rows below the screen.
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const id = (entry.target as HTMLElement).dataset.sessionId;
@@ -196,7 +196,7 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
       for (const id of reported) if (!shown.has(id)) live.setSessionShown(id, false);
       for (const id of shown) if (!reported.has(id)) live.setSessionShown(id, true);
       reported = shown;
-    }, { root, rootMargin: '200px 0px' });
+    });
     rowObserver.current = observer;
     return () => {
       observer.disconnect();

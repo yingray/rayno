@@ -464,8 +464,13 @@ export class HappyClient implements DemoAdapter {
     let state = this.attention.get(id);
     if (!state) {
       const head = this.sessions.get(id)?.wire.seq;
-      state = restoreClassifiedAttention(this.readLocal('attention.' + id),
-        !this.attentionInitialized && Number.isSafeInteger(head) && head >= 0 ? head : 0);
+      const saved = this.readLocal('attention.' + id);
+      const baseline = !this.attentionInitialized && Number.isSafeInteger(head) && head >= 0 ? head : 0;
+      state = restoreClassifiedAttention(saved, baseline);
+      // A new device marks the messages of an older session as read and seen, so the session needs no scan.
+      // Its next message, or an open of its chat, finds pending options again.
+      if (!saved && !this.attentionInitialized && this.sessions.has(id) && !this.recentSession(id))
+        state = { ...state, inspectedSeq: baseline };
       this.attention.set(id, state);
       this.saveAttention(id);
     }

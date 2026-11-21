@@ -644,6 +644,9 @@ describe('Happy client protocol', () => {
     // Arrange
     vi.mocked(Date.now).mockReturnValue(8 * 24 * 60 * 60 * 1000);
     Object.assign(session, { seq: 3, active: false });
+    // This device saw the first message of the older session before.
+    client.writeLocal('attention.session', JSON.stringify({ readSeq: 1, assistantSeq: 0, userSeq: 0, optionsSeq: 0,
+      inspectedSeq: 1, classificationVersion: 2 }));
     const running = { ...session, id: 'running', active: true };
     const recent = { ...session, id: 'recent', updatedAt: Date.now() - 1000 };
     fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
@@ -666,6 +669,30 @@ describe('Happy client protocol', () => {
     await client.refresh();
     // Assert
     expect(scans()).toEqual(['recent', 'running', 'session']);
+  });
+  it('should not scan an older session on a new device, and scan it after its next message', async () => {
+    // Arrange
+    vi.mocked(Date.now).mockReturnValue(8 * 24 * 60 * 60 * 1000);
+    Object.assign(session, { seq: 3, active: false });
+    const recent = { ...session, id: 'recent', updatedAt: Date.now() - 1000 };
+    let rows = [session, recent];
+    fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
+      ? response({ sessions: rows, hasNext: false })
+      : url.endsWith('/v1/machines') ? response([]) : response({ messages: [], hasMore: false }));
+    const scans = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/messages?'))
+      .map((url) => url.split('/')[5]);
+    // Act
+    await start();
+    client.setSessionShown('session', true);
+    await client.refresh();
+    // Assert
+    expect(scans()).toEqual(['recent']);
+    expect(client.getSnapshot().sessions.find((row) => row.id === 'session')).toMatchObject({ unread: false });
+    // Act
+    rows = [{ ...session, seq: 4, updatedAt: Date.now() }];
+    await client.refresh();
+    // Assert
+    expect(scans()).toEqual(['recent', 'session']);
   });
   it('should run at most four attention scans at a time', async () => {
     // Arrange
