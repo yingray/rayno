@@ -102,6 +102,11 @@ const SYNC_RETRY_MAX = 30000;
 const SYNC_WARNING_FAILURES = 3;
 // Session updates come in bursts while an agent works. One attention scan per session in this window reads the whole burst.
 const ATTENTION_SCAN_INTERVAL = 5000;
+// Background attention scans that run at the same time, for the list read and the rows on screen together.
+const ATTENTION_SCANS = 4;
+// After a list read, a session gets an attention scan only when it is active, open, on screen, or changed in this window.
+// An older session has no new messages, so its scan waits until its row shows.
+const RECENT_ATTENTION = 7 * 24 * 60 * 60 * 1000;
 // Images that the client reads or uploads at the same time (PERFORMANCE-PLAN.md 6.5). Uppy uses 5 or 6.
 const ATTACHMENT_CONCURRENCY = 4;
 // A hidden tab still updates its title count, but it scans less often. Pushes for done, permission, and question scan at once.
@@ -203,6 +208,10 @@ export class HappyClient implements DemoAdapter {
   private subagentReads = new Map<string, BoundsRange>();
   private attentionRequests = new Map<string, Promise<void>>();
   private attentionTimers = new Map<string, number>();
+  private attentionSlots = 0;
+  private attentionWaiting: (() => void)[] = [];
+  // The sessions whose rows the session list shows now.
+  private shownSessions = new Set<string>();
   private machineRequest: Promise<void> = Promise.resolve();
   private fileIndexes = new Map<string, { at: number; files: Promise<FileItem[]> }>();
   private sentModeRequests = new Map<string, Promise<SentModes | undefined>>();
@@ -749,6 +758,7 @@ export class HappyClient implements DemoAdapter {
     this.attention.clear();
     this.fileIndexes.clear();
     this.readingSessions.clear();
+    this.shownSessions.clear();
   }
   async refresh(force = false): Promise<void> {
     if (this.snapshot.offline) return;
@@ -895,18 +905,49 @@ export class HappyClient implements DemoAdapter {
       this.attentionInitialized = true;
       try { this.writeLocal('attentionInitialized', 'true'); } catch { /* Keep the baseline for this visit. */ }
     }
-    const pending = [...this.sessions.keys()].filter((id) => {
-      const state = this.sessionAttention(id);
-      return state.inspectedSeq < 0 || (this.getSession(id).wire.seq || 0) > state.inspectedSeq;
-    });
-    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, async () => {
-      while (pending.length && !this.disposed) {
-        const id = pending.shift()!;
-        await this.inspectAttention(id).catch(() => {
-          // Keep the last attention state; a background scan is not a workspace connection failure.
-        });
-      }
-    }));
+    const pending = [...this.sessions.keys()].filter((id) =>
+      (this.recentSession(id) || this.shownSessions.has(id)) && this.attentionPending(id));
+    await Promise.all(pending.map((id) => this.scanInBackground(id)));
+  }
+  private attentionPending(id: string) {
+    const state = this.sessionAttention(id);
+    return state.inspectedSeq < 0 || (this.getSession(id).wire.seq || 0) > state.inspectedSeq;
+  }
+  // A session that can have news for the user: it is active, its chat is open, or it changed in RECENT_ATTENTION.
+  private recentSession(id: string) {
+    const { wire } = this.getSession(id);
+    const changedAt = Math.max(Number(wire.updatedAt) || 0, Number(wire.activeAt) || 0);
+    return !!wire.active || this.activeSessions.has(id) || Date.now() - changedAt < RECENT_ATTENTION;
+  }
+  // At most ATTENTION_SCANS scans run at a time. A scan that ends gives its slot to the next one in the queue.
+  private async scanInBackground(id: string) {
+    if (this.attentionSlots < ATTENTION_SCANS) this.attentionSlots++;
+    else await new Promise<void>((resolve) => this.attentionWaiting.push(resolve));
+    try {
+      // An earlier scan or a socket update can read the session while this one waits.
+      if (!this.disposed && this.sessions.has(id) && this.attentionPending(id)) await this.inspectAttention(id);
+    } catch {
+      // Keep the last attention state; a background scan is not a workspace connection failure.
+    } finally {
+      const next = this.attentionWaiting.shift();
+      if (next) next();
+      else this.attentionSlots--;
+    }
+  }
+  /**
+   * The session list reports the rows on screen. A row that shows starts the attention scan of an older session,
+   * which the list read skips. A recent session gets its scan from the list read and the socket updates.
+   */
+  setSessionShown(id: string, shown: boolean) {
+    if (this.disposed) return;
+    if (!shown) {
+      this.shownSessions.delete(id);
+      return;
+    }
+    if (this.shownSessions.has(id)) return;
+    this.shownSessions.add(id);
+    if (!this.serverRead || !this.sessions.has(id) || this.recentSession(id) || !this.attentionPending(id)) return;
+    void this.scanInBackground(id);
   }
   private async applyMachines(machineRows: Json, presenceRevision: number) {
     const machines = Array.isArray(machineRows) ? machineRows : machineRows.machines;

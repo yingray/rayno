@@ -640,6 +640,51 @@ describe('Happy client protocol', () => {
     await vi.waitFor(() => expect(client.getSnapshot().sessions[0].unread).toBe(true), { interval: 1 });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://happy.test/v3/sessions/session/messages?before_seq=2147483647&limit=2']);
   });
+  it('should scan only active and recent sessions after a list read, and an older session when its row shows', async () => {
+    // Arrange
+    vi.mocked(Date.now).mockReturnValue(8 * 24 * 60 * 60 * 1000);
+    Object.assign(session, { seq: 3, active: false });
+    const running = { ...session, id: 'running', active: true };
+    const recent = { ...session, id: 'recent', updatedAt: Date.now() - 1000 };
+    fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
+      ? response({ sessions: [session, running, recent], hasNext: false })
+      : url.endsWith('/v1/machines') ? response([]) : response({ messages: [], hasMore: false }));
+    const scans = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/messages?'))
+      .map((url) => url.split('/')[5]).sort();
+    // Act
+    await start();
+    // Assert
+    expect(scans()).toEqual(['recent', 'running']);
+    // Act
+    client.setSessionShown('session', true);
+    client.setSessionShown('session', true);
+    // Assert
+    await vi.waitFor(() => expect(scans()).toEqual(['recent', 'running', 'session']), { interval: 1 });
+    // Act
+    client.setSessionShown('session', false);
+    client.setSessionShown('session', true);
+    await client.refresh();
+    // Assert
+    expect(scans()).toEqual(['recent', 'running', 'session']);
+  });
+  it('should run at most four attention scans at a time', async () => {
+    // Arrange
+    const rows = Array.from({ length: 10 }, (_, index) => ({ ...session, id: 'session-' + index, seq: 1 }));
+    let open = 0, most = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/v2/sessions')) return response({ sessions: rows, hasNext: false });
+      if (url.endsWith('/v1/machines')) return response([]);
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open--;
+      return response({ messages: [], hasMore: false });
+    });
+    // Act
+    await start();
+    // Assert
+    expect(fetchMock.mock.calls.filter(([url]) => (url as string).includes('/messages?'))).toHaveLength(10);
+    expect(most).toBe(4);
+  });
   it('should read only the new messages when it checks a session for unread replies', async () => {
     // Arrange
     session.seq = 3;

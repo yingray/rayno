@@ -34,7 +34,7 @@ const SessionRow = memo(function SessionRow({ session, selected, pinned, showWor
   const actionWasOpen = useRef(false);
   useEffect(() => () => clearTimeout(longPress.current), []);
   return (
-    <div className={styles.rowWrap} key={session.id}>
+    <div className={styles.rowWrap} key={session.id} data-session-id={session.id}>
       <button
         type="button"
         className={`${styles.row} ${!showWorkspace ? styles.projectRow : ''} ${selected ? styles.selected : ''} ${isSessionFaded(session) ? styles.faded : ''}`}
@@ -135,6 +135,9 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   }, [dispatch]);
   const [searchOpen, setSearchOpen] = useState(false);
   const list = useRef<HTMLElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const live = useDemo((store) => store.live);
+  const rowObserver = useRef<IntersectionObserver | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const restoreSearchFocus = useRef(false);
   const [actionSession, setActionSession] = useState<{ session: Session; anchor: HTMLElement; key: number; open: boolean } | null>(null);
@@ -175,6 +178,36 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   // The shortcut numbers follow the rows as they show now, group by group.
   const shortcutIds = useMemo(() => sessionListOrder(sessions, groups).slice(0, 9).map(session => session.id), [groups, sessions]);
   useEffect(() => publishListedOrder(shortcutIds), [shortcutIds]);
+  // The live client scans an older session for unread replies only when its row shows. Report the rows near the screen.
+  useEffect(() => {
+    const root = rows.current;
+    if (!live || !root || typeof IntersectionObserver === 'undefined') return;
+    const visible = new Map<Element, string>();
+    let reported = new Set<string>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.sessionId;
+        if (entry.isIntersecting && id && entry.target.isConnected) visible.set(entry.target, id);
+        else visible.delete(entry.target);
+        if (!entry.target.isConnected) observer.unobserve(entry.target);
+      }
+      // A new list can show a session in a new row before the old row reports that it left.
+      const shown = new Set(visible.values());
+      for (const id of reported) if (!shown.has(id)) live.setSessionShown(id, false);
+      for (const id of shown) if (!reported.has(id)) live.setSessionShown(id, true);
+      reported = shown;
+    }, { root, rootMargin: '200px 0px' });
+    rowObserver.current = observer;
+    return () => {
+      observer.disconnect();
+      rowObserver.current = null;
+      reported.forEach((id) => live.setSessionShown(id, false));
+    };
+  }, [live]);
+  useEffect(() => {
+    // A row that is already observed stays as it is.
+    rows.current?.querySelectorAll('[data-session-id]').forEach((row) => rowObserver.current?.observe(row));
+  }, [live, groups, sessions]);
   const shortcutHints = useShortcutHints();
   const actionKey = useRef(0);
   const openActions = useCallback((session: Session, anchor: HTMLElement, expanded = true) => {
@@ -238,7 +271,7 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
         <span>{t('Simulated workspace loading')}</span>
         <Button onClick={replayWorkspaceLoading} disabled={loading}>{t('Replay loading')}</Button>
       </div>}
-      <div className={styles.rows} aria-busy={!!loading && !allSessions.length}>
+      <div className={styles.rows} ref={rows} aria-busy={!!loading && !allSessions.length}>
         {loading && !allSessions.length ? <SessionListSkeleton /> : !sessions.length ? (
           <Empty
             title={
