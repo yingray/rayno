@@ -55,6 +55,9 @@ test('a new device should not scan old sessions, and a known device should scan 
   await page.waitForLoadState('networkidle');
   expect(scannedSessions(server, reload).size).toBeLessThan(40);
   expect(scannedSessions(server, reload).has('old-000')).toBe(false);
+  // The client knows no boundary for these sessions, so each scan starts with a small page.
+  expect(server.requests.slice(reload).filter((request) => /^\/v3\/sessions\/old-[^/]+\/messages\?/.test(request.path))
+    .every((request) => request.path.endsWith('&limit=20'))).toBe(true);
   // Act
   await workspace.sessionList().getByText('Old session old-000', { exact: true }).scrollIntoViewIfNeeded();
   // Assert

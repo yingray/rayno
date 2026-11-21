@@ -107,6 +107,9 @@ const ATTENTION_SCANS = 4;
 // After a list read, a session gets an attention scan only when it is active, open, on screen, or changed in this window.
 // An older session has no new messages, so its scan waits until its row shows.
 const RECENT_ATTENTION = 7 * 24 * 60 * 60 * 1000;
+// The first page of a scan without a known boundary. Most sessions end their last turn in it, and a scan reads more
+// pages only when it does not find the last user turn.
+const FIRST_SCAN_ROWS = 20;
 // Images that the client reads or uploads at the same time (PERFORMANCE-PLAN.md 6.5). Uppy uses 5 or 6.
 const ATTACHMENT_CONCURRENCY = 4;
 // A hidden tab still updates its title count, but it scans less often. Pushes for done, permission, and question scan at once.
@@ -1034,7 +1037,7 @@ export class HappyClient implements DemoAdapter {
     let foundUser = false, foundAssistant = false, checked = '';
     let cursor = 2147483647;
     // The first page needs only the new messages and the boundary message.
-    let limit = boundary >= 0 ? Math.min(100, Math.max(2, head - boundary + 1)) : 100;
+    let limit = boundary >= 0 ? Math.min(100, Math.max(2, head - boundary + 1)) : FIRST_SCAN_ROWS;
     // A subagent stop can be on an older page than the main rows after it, which the mapper tags with the subagent id.
     // So the scan keeps every page and classifies the rows only with the bounds of all the pages it read.
     // A receipt can come before its message. Look up the ref in every page.

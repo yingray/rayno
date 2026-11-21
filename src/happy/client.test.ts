@@ -694,6 +694,28 @@ describe('Happy client protocol', () => {
     // Assert
     expect(scans()).toEqual(['recent', 'session']);
   });
+  it.each([[10, ['before_seq=2147483647&limit=20']], [25, ['before_seq=2147483647&limit=20', 'before_seq=11&limit=100']]])(
+    'should read a small first page when it scans a session for the first time, with the user turn %i rows back',
+    async (back, pages) => {
+      // Arrange
+      session.seq = 30;
+      const agent = async (seq: number) => ({ id: 'reply-' + seq, seq, createdAt: 200, content: { t: 'encrypted',
+        c: await client.encryption.encrypt({ role: 'agent', content: { type: 'codex', data: { type: 'message', message: 'Reply ' + seq } } }, null) } });
+      const wire = await Promise.all(Array.from({ length: 30 }, (_, index) => index + 1)
+        .map((seq) => seq === 31 - back ? wireMessage('ask', seq, 'Question') : agent(seq)));
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.includes('/v2/sessions')) return response({ sessions: [session], hasNext: false });
+        if (url.endsWith('/v1/machines')) return response([]);
+        const query = new URL(url).searchParams, before = Number(query.get('before_seq')), limit = Number(query.get('limit'));
+        const rows = wire.filter((row) => row.seq < before).reverse();
+        return response({ messages: rows.slice(0, limit), hasMore: rows.length > limit });
+      });
+      // Act
+      await start();
+      // Assert
+      expect(fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/messages?'))
+        .map((url) => url.split('?')[1])).toEqual(pages);
+    });
   it('should run at most four attention scans at a time', async () => {
     // Arrange
     const rows = Array.from({ length: 10 }, (_, index) => ({ ...session, id: 'session-' + index, seq: 1 }));
