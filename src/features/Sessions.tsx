@@ -137,7 +137,8 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const live = useDemo((store) => store.live);
-  const rowObserver = useRef<IntersectionObserver | null>(null);
+  const rowObserver = useRef<{ observer: IntersectionObserver; rows: Set<Element>; visible: Map<Element, string>;
+    report: () => void } | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const restoreSearchFocus = useRef(false);
   const [actionSession, setActionSession] = useState<{ session: Session; anchor: HTMLElement; key: number; open: boolean } | null>(null);
@@ -178,26 +179,28 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   // The shortcut numbers follow the rows as they show now, group by group.
   const shortcutIds = useMemo(() => sessionListOrder(sessions, groups).slice(0, 9).map(session => session.id), [groups, sessions]);
   useEffect(() => publishListedOrder(shortcutIds), [shortcutIds]);
-  // The live client scans an older session for unread replies only when its row shows. Report the rows near the screen.
+  // The live client scans an older session for unread replies only when its row shows. Report the rows on screen.
   useEffect(() => {
     if (!live || typeof IntersectionObserver === 'undefined') return;
     const visible = new Map<Element, string>();
     let reported = new Set<string>();
+    const report = () => {
+      // A new list can show a session in a new row before the old row reports that it left.
+      const shown = new Set(visible.values());
+      for (const id of reported) if (!shown.has(id)) live.setSessionShown(id, false);
+      for (const id of shown) if (!reported.has(id)) live.setSessionShown(id, true);
+      reported = shown;
+    };
     // The viewport root applies the clip of the list box too. A list box root can count the rows below the screen.
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const id = (entry.target as HTMLElement).dataset.sessionId;
         if (entry.isIntersecting && id && entry.target.isConnected) visible.set(entry.target, id);
         else visible.delete(entry.target);
-        if (!entry.target.isConnected) observer.unobserve(entry.target);
       }
-      // A new list can show a session in a new row before the old row reports that it left.
-      const shown = new Set(visible.values());
-      for (const id of reported) if (!shown.has(id)) live.setSessionShown(id, false);
-      for (const id of shown) if (!reported.has(id)) live.setSessionShown(id, true);
-      reported = shown;
+      report();
     });
-    rowObserver.current = observer;
+    rowObserver.current = { observer, rows: new Set(), visible, report };
     return () => {
       observer.disconnect();
       rowObserver.current = null;
@@ -205,8 +208,22 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
     };
   }, [live]);
   useEffect(() => {
-    // A row that is already observed stays as it is.
-    rows.current?.querySelectorAll('[data-session-id]').forEach((row) => rowObserver.current?.observe(row));
+    const current = rowObserver.current;
+    if (!current) return;
+    // Release the rows that left the list, so the observer does not keep them.
+    let left = false;
+    for (const row of current.rows) {
+      if (row.isConnected) continue;
+      current.observer.unobserve(row);
+      current.rows.delete(row);
+      left = current.visible.delete(row) || left;
+    }
+    if (left) current.report();
+    rows.current?.querySelectorAll('[data-session-id]').forEach((row) => {
+      if (current.rows.has(row)) return;
+      current.rows.add(row);
+      current.observer.observe(row);
+    });
   }, [live, groups, sessions]);
   const shortcutHints = useShortcutHints();
   const actionKey = useRef(0);

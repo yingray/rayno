@@ -154,3 +154,42 @@ test('a complete list read should show the first page before the next page arriv
   // Assert
   await expect(workspace.sessionList().getByText('Second page workspace', { exact: true })).toBeVisible();
 });
+
+test('a search should not leave removed session rows in the row observer', async ({ page }) => {
+  // Arrange
+  await page.addInitScript(() => {
+    // Track the session rows that each observer watches.
+    const watched = new Map<IntersectionObserver, Set<Element>>();
+    const { observe, unobserve, disconnect } = IntersectionObserver.prototype;
+    IntersectionObserver.prototype.observe = function (target) {
+      if ((target as HTMLElement).dataset?.sessionId) {
+        if (!watched.has(this)) watched.set(this, new Set());
+        watched.get(this)!.add(target);
+      }
+      return observe.call(this, target);
+    };
+    IntersectionObserver.prototype.unobserve = function (target) {
+      watched.get(this)?.delete(target);
+      return unobserve.call(this, target);
+    };
+    IntersectionObserver.prototype.disconnect = function () {
+      watched.delete(this);
+      return disconnect.call(this);
+    };
+    Object.assign(window, { detachedSessionRows: () => [...watched.values()]
+      .reduce((total, rows) => total + [...rows].filter((row) => !row.isConnected).length, 0) });
+  });
+  const server = new HappyServer();
+  await server.install(page);
+  await addOldSessions(server, 60);
+  const workspace = new WorkspacePage(page);
+  await showArchive(workspace, 'old-059');
+  // Act
+  await workspace.searchSessions('old-00');
+  await expect(workspace.sessionList().getByText('Old session old-059', { exact: true })).toHaveCount(0);
+  await workspace.closeSessionSearch();
+  await expect(workspace.sessionList().getByText('Old session old-059', { exact: true })).toBeVisible();
+  // Assert
+  await expect.poll(() => page.evaluate(() => (window as unknown as { detachedSessionRows: () => number }).detachedSessionRows()))
+    .toBe(0);
+});
