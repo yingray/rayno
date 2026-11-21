@@ -92,3 +92,24 @@ test('phone widths and landscape should scan the old sessions whose rows show af
     await context.close();
   }
 });
+
+test('a reload should read only the changed sessions while the last complete read is recent', async ({ page }) => {
+  // Arrange
+  const server = new HappyServer();
+  await server.install(page);
+  await addOldSessions(server, 20);
+  const workspace = new WorkspacePage(page);
+  await workspace.route('/sessions');
+  await expect(workspace.sessionList().getByText('Connected workspace', { exact: true })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const listReads = (from: number) => server.requests.slice(from).filter((request) => request.path.startsWith('/v2/sessions?'));
+  expect(listReads(0)[0].path).not.toContain('changedSince=');
+  // Act
+  const reload = server.requests.length;
+  await page.reload();
+  await expect(workspace.sessionList().getByText('Connected workspace', { exact: true })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  // Assert
+  expect(listReads(reload).length).toBeGreaterThan(0);
+  expect(listReads(reload).every((request) => request.path.includes('changedSince='))).toBe(true);
+});

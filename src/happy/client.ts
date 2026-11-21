@@ -75,6 +75,9 @@ const voidRpcMethods = new Set(['abort', 'switch', 'permission', 'communication'
 // An incremental session read starts this far before the newest server update
 // that the client has seen, so a late commit with an older timestamp is not lost.
 const SESSION_CHANGE_OVERLAP = 30000;
+// A session that the server deletes while this client does not listen stays in the list until a complete list read.
+// That read runs in the background at most this long after the last one, so a missed delete shows for at most this long.
+const FULL_READ_INTERVAL = 10 * 60 * 1000;
 // Each abort names its cause. Without a reason, Chromium reports "signal is aborted without reason".
 // The order of updates matters only inside one session, and inside the computer list.
 function updateQueue(body: Json) {
@@ -229,6 +232,10 @@ export class HappyClient implements DemoAdapter {
   private lastSyncError: unknown;
   private sessionsChangedAt = 0;
   private fullRefresh = false;
+  // The time of the last complete list read. `reconcileDue` is true while the list can keep a deleted session.
+  private fullReadAt = 0;
+  private reconcileDue = false;
+  private fullReadTimer: number | undefined;
   private presenceRevision = 0;
   private sessionPresence = new Map<string, number>();
   private machinePresence = new Map<string, number>();
@@ -372,6 +379,12 @@ export class HappyClient implements DemoAdapter {
       const machines = await keyed(cached.machines);
       sessions.forEach((source) => this.sessions.set(source.wire.id, source));
       machines.forEach((source) => this.machines.set(source.wire.id, source));
+      // With every cached session, the first read asks only for the changes. A complete read follows in the background.
+      if (sessions.length === cached.sessions.length && Number.isSafeInteger(cached.changedAt) && cached.changedAt! > 0) {
+        this.sessionsChangedAt = cached.changedAt!;
+        this.fullReadAt = Number.isSafeInteger(cached.fullAt) ? cached.fullAt! : 0;
+        this.reconcileDue = true;
+      }
       // Restore the bounds before the first attention scan. A scan of only new rows can then place the rows of a running subagent.
       for (const [id, saved] of Object.entries(cached.subagents && typeof cached.subagents === 'object' ? cached.subagents : {})) {
         if (!this.sessions.has(id) || !saved || typeof saved !== 'object') continue;
@@ -413,6 +426,7 @@ export class HappyClient implements DemoAdapter {
           const read = this.subagentReads.get(id);
           return [id, { marks: saveSubagentMarks(marks), ...(read ? { read: [read.from, read.to] as [number, number] } : {}) }];
         })),
+      ...(this.sessionsChangedAt ? { changedAt: this.sessionsChangedAt, fullAt: this.fullReadAt } : {}),
     };
     const histories: CachedHistory[] = [...this.dirtyHistories].flatMap((id) => {
       const history = this.snapshot.histories[id];
@@ -747,6 +761,7 @@ export class HappyClient implements DemoAdapter {
     void this.flushCache();
     this.disposed = true;
     window.clearTimeout(this.syncTimer);
+    window.clearTimeout(this.fullReadTimer);
     this.attentionTimers.forEach((timer) => window.clearTimeout(timer));
     this.attentionTimers.clear();
     this.cleanup();
@@ -905,6 +920,12 @@ export class HappyClient implements DemoAdapter {
     if (failure && firstRead && (!readable || (sessionRows.length && !readableSessions))) throw failure;
     this.serverRead = true;
     this.sessionsChangedAt = changedAt;
+    if (full) {
+      this.fullReadAt = Date.now();
+      this.reconcileDue = false;
+      window.clearTimeout(this.fullReadTimer);
+      this.fullReadTimer = undefined;
+    } else if (this.reconcileDue) this.scheduleFullRead();
     this.publish();
     this.patch({ loading: false, error: '' });
     markRecovery('list-refreshed');
@@ -916,6 +937,18 @@ export class HappyClient implements DemoAdapter {
     const pending = [...this.sessions.keys()].filter((id) =>
       (this.recentSession(id) || this.shownSessions.has(id)) && this.attentionPending(id));
     await Promise.all(pending.map((id) => this.scanInBackground(id)));
+  }
+  // Read the complete list in the background, FULL_READ_INTERVAL after the last complete read.
+  private scheduleFullRead() {
+    if (this.fullReadTimer !== undefined || this.disposed) return;
+    const wait = Math.min(FULL_READ_INTERVAL, Math.max(0, this.fullReadAt + FULL_READ_INTERVAL - Date.now()));
+    this.fullReadTimer = window.setTimeout(() => {
+      this.fullReadTimer = undefined;
+      // Offline, the next incremental read after the reconnect schedules this read again.
+      if (this.disposed || this.snapshot.offline || !this.reconcileDue) return;
+      this.fullRefresh = true;
+      this.syncInBackground(true, false);
+    }, wait);
   }
   private attentionPending(id: string) {
     const state = this.sessionAttention(id);

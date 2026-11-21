@@ -1776,6 +1776,57 @@ describe('Happy client damaged records', () => {
       expect(save).not.toHaveBeenCalled();
       expect(client.getSnapshot().cachedAt).toBe(50);
     });
+  it('should save the change time and the complete read time with the cached workspace', async () => {
+    // Arrange
+    const save = vi.spyOn(OfflineCache.prototype, 'save').mockResolvedValue(true);
+    // Act
+    await start();
+    await (client as any).flushCache();
+    // Assert
+    expect(save.mock.calls.at(-1)![0]).toMatchObject({ changedAt: 200, fullAt: Date.now() });
+  });
+  it.each([
+    ['11 minutes', 11 * 60 * 1000, true],
+    ['1 minute', 60 * 1000, false],
+  ])('should read only the changes after a restore and the complete list when the last complete read was %s ago',
+    async (_name, age, complete) => {
+      // Arrange
+      client.dispose();
+      const deleted = { ...session, id: 'deleted' };
+      vi.spyOn(OfflineCache.prototype, 'workspace').mockResolvedValue({ version: 1, savedAt: 50, machines: [],
+        sessions: [session, deleted].map((wire) => ({ wire: { ...wire, metadata: undefined }, metadata, agentState: {} })),
+        changedAt: 900000, fullAt: Date.now() - age } as never);
+      fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
+        ? response({ sessions: url.includes('changedSince=') ? [] : [session], hasNext: false })
+        : url.endsWith('/v1/machines') ? response([]) : response({ messages: [], hasMore: false }));
+      client = await HappyClient.create(credentials);
+      const reads = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/v2/sessions'));
+      // Act
+      await start();
+      // Assert
+      expect(reads()[0]).toContain('changedSince=870000');
+      expect(client.getSnapshot().sessions.map((row) => row.id).sort()).toEqual(['deleted', 'session']);
+      if (complete) {
+        await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
+        expect(reads()).toHaveLength(2);
+        expect(reads()[1]).not.toContain('changedSince=');
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(reads()).toHaveLength(1);
+      }
+    });
+  it('should read the complete list first after a restore of a cache without a change time', async () => {
+    // Arrange
+    client.dispose();
+    vi.spyOn(OfflineCache.prototype, 'workspace').mockResolvedValue({ version: 1, savedAt: 50, machines: [],
+      sessions: [{ wire: { ...session, metadata: undefined }, metadata, agentState: {} }] } as never);
+    client = await HappyClient.create(credentials);
+    // Act
+    await start();
+    // Assert
+    const reads = fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/v2/sessions'));
+    expect(reads).toEqual(['https://happy.test/v2/sessions?limit=200']);
+  });
   it('should save the cache again after a readable read follows a failed read after a restore', async () => {
     // Arrange
     client.dispose();

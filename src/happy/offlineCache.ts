@@ -11,6 +11,10 @@ export type CachedWorkspace = {
   // Subagent bounds by session id. A background attention scan after a reload needs the bounds from older pages.
   // `read` is the [from, to] seq range in which the client read every row, so a scan knows which starts it can trust.
   subagents?: Record<string, { marks: SavedSubagent[]; read?: [number, number] }>;
+  // The newest session update time that the client read, and the time of its last complete list read.
+  // A restore with these values starts with a read of only the changed sessions.
+  changedAt?: number;
+  fullAt?: number;
 };
 export type CachedHistory = {
   version: 1;
