@@ -131,3 +131,26 @@ test('a realtime reconnect should read only the changed sessions while the last 
   await page.waitForLoadState('networkidle');
   expect(listReads(before).every((request) => request.path.includes('changedSince='))).toBe(true);
 });
+
+test('a complete list read should show the first page before the next page arrives', async ({ page }) => {
+  // Arrange
+  const server = new HappyServer();
+  await server.install(page);
+  await server.addSession('second-page', { summary: { text: 'Second page workspace' } });
+  let sendNextPage: () => void = () => {};
+  const nextPage = new Promise<void>((resolve) => { sendNextPage = resolve; });
+  await page.route('https://api.cluster-fluster.com/v2/sessions?*cursor=*', async (route) => {
+    await nextPage;
+    await route.fallback();
+  });
+  const workspace = new WorkspacePage(page);
+  // Act
+  await workspace.route('/sessions');
+  // Assert
+  await expect(workspace.sessionList().getByText('Connected workspace', { exact: true })).toBeVisible();
+  await expect(workspace.sessionList().getByText('Second page workspace', { exact: true })).toHaveCount(0);
+  // Act
+  sendNextPage();
+  // Assert
+  await expect(workspace.sessionList().getByText('Second page workspace', { exact: true })).toBeVisible();
+});

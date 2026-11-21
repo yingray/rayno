@@ -882,27 +882,34 @@ export class HappyClient implements DemoAdapter {
   }
   private async refreshRecords(full: boolean) {
     const presenceRevision = this.presenceRevision;
-    const [sessionRows, machineRows] = await Promise.all([
-      this.fetchSessions(full ? 0 : Math.max(1, this.sessionsChangedAt - SESSION_CHANGE_OVERLAP)),
-      this.request('/v1/machines'),
-    ]);
+    const machineRows = this.request('/v1/machines');
+    // The first page waits for this read and reports its failure.
+    machineRows.catch(() => {});
     const seen = new Set<string>();
     let changedAt = this.sessionsChangedAt;
     // One damaged record must not hide the others. A known copy stays until a readable version arrives.
     const known = this.sessions.size + this.machines.size;
-    let readable = 0, readableSessions = 0, failure: unknown;
-    for (const row of sessionRows) {
-      seen.add(row.id);
-      if (Number.isSafeInteger(row.updatedAt)) changedAt = Math.max(changedAt, row.updatedAt);
-      try {
-        await this.upsertSession(row, presenceRevision);
-        readable++;
-        readableSessions++;
-      } catch (error) {
-        this.assertAlive();
-        failure ??= error;
+    let readable = 0, readableSessions = 0, sessionRows = 0, failure: unknown;
+    let machines: { readable: number; failure: unknown } | undefined;
+    // Each page shows when it arrives, so a long list does not wait for its last page.
+    // The computers come before the first page shows, because a session row shows its computer.
+    await this.fetchSessions(full ? 0 : Math.max(1, this.sessionsChangedAt - SESSION_CHANGE_OVERLAP), async (rows, more) => {
+      for (const row of rows) {
+        seen.add(row.id);
+        sessionRows++;
+        if (Number.isSafeInteger(row.updatedAt)) changedAt = Math.max(changedAt, row.updatedAt);
+        try {
+          await this.upsertSession(row, presenceRevision);
+          readable++;
+          readableSessions++;
+        } catch (error) {
+          this.assertAlive();
+          failure ??= error;
+        }
       }
-    }
+      machines ??= await this.applyMachines(await machineRows, presenceRevision);
+      if (more) this.publish();
+    });
     // Only a complete list shows which sessions the server no longer has.
     if (full)
       for (const id of this.sessions.keys())
@@ -912,13 +919,12 @@ export class HappyClient implements DemoAdapter {
           this.subagentBounds.delete(id);
           this.subagentReads.delete(id);
         }
-    const machines = await this.applyMachines(machineRows, presenceRevision);
-    readable += machines.readable;
-    failure ??= machines.failure;
+    readable += machines!.readable;
+    failure ??= machines!.failure;
     // A first read where nothing decrypts, or no session decrypts, keeps the workspace error visible.
     // Records from the offline cache do not count: the stale cache keeps its saved time.
     const firstRead = !known || !this.serverRead;
-    if (failure && firstRead && (!readable || (sessionRows.length && !readableSessions))) throw failure;
+    if (failure && firstRead && (!readable || (sessionRows && !readableSessions))) throw failure;
     this.serverRead = true;
     this.sessionsChangedAt = changedAt;
     if (full) {
@@ -1191,8 +1197,8 @@ export class HappyClient implements DemoAdapter {
       ? await this.encryption.decrypt<Json>(wire.content.c, source.key) : {};
     return { id: wire.id, seq: wire.seq, localId: wire.localId, createdAt: wire.createdAt, raw };
   }
-  private async fetchSessions(changedSince: number) {
-    const rows: Json[] = [];
+  // `onPage` gets each page in order, with `more` true when a next page follows.
+  private async fetchSessions(changedSince: number, onPage: (rows: Json[], more: boolean) => Promise<void>) {
     let cursor = '';
     const seen = new Set<string>();
     while (true) {
@@ -1201,10 +1207,11 @@ export class HappyClient implements DemoAdapter {
       );
       if (!Array.isArray(result.sessions))
         throw new Error('The Happy server returned an invalid session list.');
-      rows.push(...result.sessions);
-      if (!result.hasNext) return rows;
-      if (typeof result.nextCursor !== 'string' || seen.has(result.nextCursor))
+      const more = !!result.hasNext;
+      if (more && (typeof result.nextCursor !== 'string' || seen.has(result.nextCursor)))
         throw new Error('The session cursor did not advance. Refresh to try again.');
+      await onPage(result.sessions, more);
+      if (!more) return;
       cursor = result.nextCursor;
       seen.add(cursor);
     }

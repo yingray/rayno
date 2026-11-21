@@ -735,6 +735,32 @@ describe('Happy client protocol', () => {
       expect(fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/messages?'))
         .map((url) => url.split('?')[1])).toEqual(pages);
     });
+  it('should show the sessions of the first list page before the next page arrives', async () => {
+    // Arrange
+    const computer = { id: 'computer', active: true, metadataVersion: 1, dataEncryptionKey: null,
+      metadata: await client.encryption.encrypt({ host: 'Computer' }, null) };
+    let sendNext: () => void = () => {};
+    const next = new Promise<void>((resolve) => { sendNext = resolve; });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/v1/machines')) return response([computer]);
+      if (!url.includes('/v2/sessions')) return response({ messages: [], hasMore: false });
+      if (!url.includes('cursor=')) return response({ sessions: [session], hasNext: true, nextCursor: 'page-2' });
+      await next;
+      return response({ sessions: [{ ...session, id: 'second' }], hasNext: false });
+    });
+    client.start();
+    // Act
+    const refresh = client.refresh();
+    // Assert
+    await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
+    expect(client.getSnapshot().machines.map((row) => row.id)).toEqual(['computer']);
+    // Act
+    sendNext();
+    await refresh;
+    // Assert
+    expect(client.getSnapshot().sessions.map((row) => row.id).sort()).toEqual(['second', 'session']);
+    expect(client.getSnapshot()).toMatchObject({ loading: false, error: '' });
+  });
   it('should run at most four attention scans at a time', async () => {
     // Arrange
     const rows = Array.from({ length: 10 }, (_, index) => ({ ...session, id: 'session-' + index, seq: 1 }));
