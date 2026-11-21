@@ -53,7 +53,7 @@ import { attentionMessage, receiveAttention, restoreClassifiedAttention, mergeAt
 import { OfflineCache, type CachedHistory, type CachedWorkspace } from './offlineCache';
 import { shallowEqual } from '../data/subscriptions';
 import { reuseEqual } from '../data/reuseEqual';
-import { markRecovery, timeStage, timeStageAsync } from './perf';
+import { countRequest, markRecovery, timeStage, timeStageAsync } from './perf';
 import { mapLimit } from '../data/mapLimit';
 import { SIDE_CHAT_AGENT_LIMIT } from '../data/sideChats';
 import type { GoalAction } from './agentGoal';
@@ -535,6 +535,7 @@ export class HappyClient implements DemoAdapter {
     if (this.snapshot.offline) throw new Error('Reconnect to Happy before this request.');
     const controller = new AbortController();
     this.controllers.set(controller, !init.method || init.method === 'GET');
+    countRequest(path);
     const timer = window.setTimeout(() => controller.abort(REQUEST_TIMEOUT), 25000);
     try {
       const response = await fetch(this.credentials.server + path, {

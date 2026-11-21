@@ -72,9 +72,32 @@ export function resetStageStats() {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
+// Request counts by endpoint, for the request budget of a cold start. Ids and query strings do not split a count.
+const requests = new Map<string, number>();
+
+export function requestEndpoint(path: string) {
+  return path.split('?')[0].replace(/^\/(v\d+)\/(sessions|machines)\/[^/]+/, '/$1/$2/:id');
+}
+
+export function countRequest(path: string) {
+  const endpoint = requestEndpoint(path);
+  requests.set(endpoint, (requests.get(endpoint) || 0) + 1);
+}
+
+export function requestStats(): Record<string, number> {
+  return Object.fromEntries(requests);
+}
+
+export function resetRequestStats() {
+  requests.clear();
+}
+
 // The console and the browser tests read the stage totals here.
 if (stageTiming()) {
   Object.assign(globalThis, {
-    __raynoPerf: { stats: stageStats, reset: resetStageStats, table: () => console.table(stageStats()) },
+    __raynoPerf: {
+      stats: stageStats, reset: () => { resetStageStats(); resetRequestStats(); }, table: () => console.table(stageStats()),
+      requests: requestStats,
+    },
   });
 }

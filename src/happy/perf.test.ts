@@ -50,4 +50,20 @@ describe('performance marks', () => {
     expect(performance.getEntriesByName('other-measure', 'measure')).toHaveLength(1);
     delete (globalThis as any).__raynoPerf;
   });
+  it('should count requests by endpoint without the ids and the query strings', async () => {
+    // Arrange
+    const { countRequest, requestStats, resetRequestStats } = await load(null);
+    // Act
+    countRequest('/v2/sessions?limit=200');
+    countRequest('/v2/sessions?limit=200&cursor=abc');
+    countRequest('/v3/sessions/one/messages?before_seq=9&limit=20');
+    countRequest('/v3/sessions/two/messages?before_seq=9&limit=20');
+    countRequest('/v1/machines');
+    // Assert
+    expect(requestStats()).toEqual({ '/v2/sessions': 2, '/v3/sessions/:id/messages': 2, '/v1/machines': 1 });
+    // Act
+    resetRequestStats();
+    // Assert
+    expect(requestStats()).toEqual({});
+  });
 });
