@@ -224,6 +224,8 @@ export class HappyClient implements DemoAdapter {
   private readingSessions = new Set<string>();
   private attentionInitialized = false;
   private refreshRequest: Promise<void> | null = null;
+  // The list part of the running refresh, before its attention scans. A forced refresh waits only for this part.
+  private listRequest: Promise<void> | null = null;
   private syncTimer: number | undefined;
   private syncFailures = 0;
   private syncsRunning = 0;
@@ -632,6 +634,8 @@ export class HappyClient implements DemoAdapter {
       this.socket?.emit('app-state', { state: activity() });
       // After an outage, a running list read cannot have the updates of the outage. Read the list again after it.
       const force = this.fullRefresh || this.missedUpdates;
+      // A complete read during the outage does not cover a delete after it. Keep the next complete read due.
+      if (this.missedUpdates) this.reconcileDue = true;
       this.missedUpdates = false;
       this.syncInBackground(force);
     });
@@ -764,6 +768,7 @@ export class HappyClient implements DemoAdapter {
     });
     if (!cancelled) return;
     this.refreshRequest = null;
+    this.listRequest = null;
     this.historyRequests.clear();
     this.queuedHistory.clear();
   }
@@ -797,23 +802,33 @@ export class HappyClient implements DemoAdapter {
     if (this.snapshot.offline) return;
     if (this.refreshRequest) {
       if (!force) return this.refreshRequest;
-      await this.refreshRequest;
-      return this.refresh();
+      // Slow attention scans of the running refresh do not delay this read.
+      if (this.listRequest) await this.listRequest;
+      // Another forced caller can start the next read first. Share it.
+      if (this.listRequest) return this.refreshRequest!;
     }
     // Read every session on the first load, after a disconnect, and on a manual
     // retry. Other refreshes read only the sessions that changed. A complete
     // list is large because each session row carries its encrypted metadata.
     const full = this.fullRefresh || !this.sessionsChangedAt;
     this.fullRefresh = false;
-    const request: Promise<void> = this.refreshRecords(full)
+    const list = this.refreshRecords(full)
       .catch((error) => {
         if (full) this.fullRefresh = true;
         throw error;
-      })
+      });
+    const listRequest: Promise<void> = list.then(() => {}).finally(() => {
+      if (this.listRequest === listRequest) this.listRequest = null;
+    });
+    // A forced caller reports the failure. The scans after the list part have their own promise.
+    listRequest.catch(() => {});
+    const request: Promise<void> = list
+      .then((pending) => this.scanPending(pending))
       .finally(() => {
         // A resume can replace a cancelled read before it settles.
         if (this.refreshRequest === request) this.refreshRequest = null;
       });
+    this.listRequest = listRequest;
     this.refreshRequest = request;
     return request;
   }
@@ -952,8 +967,10 @@ export class HappyClient implements DemoAdapter {
       this.attentionInitialized = true;
       try { this.writeLocal('attentionInitialized', 'true'); } catch { /* Keep the baseline for this visit. */ }
     }
-    const pending = [...this.sessions.keys()].filter((id) =>
+    return [...this.sessions.keys()].filter((id) =>
       (this.recentSession(id) || this.shownSessions.has(id)) && this.attentionPending(id));
+  }
+  private async scanPending(pending: string[]) {
     await Promise.all(pending.map((id) => this.scanInBackground(id)));
   }
   // Read the complete list in the background, FULL_READ_INTERVAL after the last complete read.
@@ -1085,7 +1102,7 @@ export class HappyClient implements DemoAdapter {
     let head = source.wire.seq || 0;
     const needAssistant = head > previous.readSeq;
     const receipts = sendsMessageReceipts(source.metadata);
-    let foundUser = false, foundAssistant = false, checked = '';
+    let foundUser = false, foundAssistant = false, checked = '', receiptWait = false;
     let cursor = 2147483647;
     // The first page needs only the new messages and the boundary message.
     let limit = boundary >= 0 ? Math.min(100, Math.max(2, head - boundary + 1)) : FIRST_SCAN_ROWS;
@@ -1120,8 +1137,9 @@ export class HappyClient implements DemoAdapter {
       }
       hasMore = !!result.hasMore;
       const marks = trustedSubagentMarks(this.boundsFor(id, rows.values()), this.boundsFrom(id, read()));
-      // A new bound or a lower read range can move rows between the threads. Then check every row again.
-      const key = `${boundCount(marks)}:${marks.size}`, changed = key !== checked;
+      // A new bound or a lower read range can move rows between the threads. A receipt without its message counts as
+      // a user turn until the page with its message. In both cases, check every row again.
+      const key = `${boundCount(marks)}:${marks.size}`, changed = key !== checked || receiptWait;
       if (changed) { foundUser = foundAssistant = false; checked = key; }
       for (const row of changed ? rows.values() : page) {
         foundUser ||= userTurn(row, receipts, sent, marks);
@@ -1130,13 +1148,14 @@ export class HappyClient implements DemoAdapter {
       const unresolved = [...rows.values()].some(row => {
         const raw=record(row.raw), content=record(raw.content), envelope=raw.role==='session'?(content.type==='session'?record(content.data):content):content.type==='session'?record(content.data):{};
         return typeof envelope.subagent==='string' && !marks.has(envelope.subagent);
-      }) || [...rows.values()].some((row) => {
-        // An accepted receipt is a user turn only when its message is one. A hidden recap request is not,
-        // so read older pages until the scan has the message of each accepted receipt.
+      });
+      // An accepted receipt is a user turn only when its message is one. A hidden recap request is not,
+      // so read older pages until the scan has the message of each accepted receipt.
+      receiptWait = [...rows.values()].some((row) => {
         const receipt = messageReceipt(row.raw);
         return !!receipt && receipt.reason === undefined && !sent(receipt.ref);
       });
-      if (!hasMore || (!unresolved && (reachedBoundary || (foundUser && (foundAssistant || !needAssistant))))) break;
+      if (!hasMore || (!unresolved && !receiptWait && (reachedBoundary || (foundUser && (foundAssistant || !needAssistant))))) break;
       if (next >= cursor) throw new Error('The session activity cursor did not advance.');
       cursor = next;
     }

@@ -676,6 +676,48 @@ describe('Happy client protocol', () => {
     // Assert
     await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
   });
+  it('should keep a complete read due when a complete read runs while the socket is down', async () => {
+    // Arrange
+    let rows = [session, { ...session, id: 'deleted' }];
+    fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
+      ? response({ sessions: url.includes('changedSince=') ? [] : rows, hasNext: false })
+      : url.endsWith('/v1/machines') ? response([]) : response({ messages: [], hasMore: false }));
+    await start();
+    socket.handlers.get('disconnect')?.();
+    await client.retry();
+    // Act
+    rows = [session];
+    vi.mocked(Date.now).mockReturnValue(1000000 + 11 * 60 * 1000);
+    socket.handlers.get('connect')?.();
+    // Assert
+    await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
+  });
+  it('should start a due complete read while the attention scans of the last read still run', async () => {
+    // Arrange
+    client.dispose();
+    session.seq = 3;
+    vi.spyOn(OfflineCache.prototype, 'workspace').mockResolvedValue({ version: 1, savedAt: 50, machines: [],
+      sessions: [{ wire: { ...session, seq: 1, metadata: undefined }, metadata, agentState: {} }],
+      changedAt: 900000, fullAt: Date.now() - 11 * 60 * 1000 } as never);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/v2/sessions')) return response({ sessions: [session], hasNext: false });
+      if (url.endsWith('/v1/machines')) return response([]);
+      await held;
+      return response({ messages: [], hasMore: false });
+    });
+    client = await HappyClient.create(credentials);
+    const reads = () => fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/v2/sessions'));
+    // Act
+    client.start();
+    const first = client.refresh();
+    // Assert
+    await vi.waitFor(() => expect(reads().some((url) => !url.includes('changedSince='))).toBe(true), { interval: 1 });
+    expect(fetchMock.mock.calls.filter(([url]) => (url as string).includes('/messages?')).length).toBeGreaterThan(0);
+    release();
+    await first;
+  });
   it('should read every session on a manual retry', async () => {
     // Arrange
     await start();
@@ -810,21 +852,24 @@ describe('Happy client protocol', () => {
     expect(client.getSnapshot().sessions.map((row) => row.id).sort()).toEqual(['second', 'session']);
     expect(client.getSnapshot()).toMatchObject({ loading: false, error: '' });
   });
-  it('should read the message of an accepted receipt before it counts the receipt as a user turn', async () => {
+  it.each([[30, 9], [250, 130]])(
+    'should read the message of an accepted receipt before it counts the receipt as a user turn in %i rows', async (head, options) => {
     // Arrange
     session.metadata = await client.encryption.encrypt({ ...metadata, rigMetadataVersion: 1, flavor: 'codex',
       client: { id: 'rig', name: 'Rig', version: '0.0.30' }, capabilities: { messageReceipts: true } }, null);
-    session.seq = 30;
+    session.seq = head;
+    // The recap request is next to the options. Its receipt is the 20th row from the top, so the first page has no request.
+    const receipt = head - 19;
     const agent = (text: string) => ({ role: 'session', content: { role: 'agent', turn: 't1', ev: { t: 'text', text } } });
     const raws = new Map<number, Json>([
       [1, { role: 'user', content: { type: 'text', text: 'Start' }, meta: { sentFrom: 'web' } }],
-      [9, agent('Choose one <options><option>Yes</option><option>No</option></options>')],
-      [10, { role: 'user', content: { type: 'text', text: RECAP_REQUEST }, meta: { sentFrom: 'web', expectsAcceptance: true } }],
-      [11, { role: 'session', content: { id: 'accepted:recap', time: 4000, role: 'agent',
-        ev: { t: 'user-message-accepted', id: 'msg-11', ref: 'recap', runId: 'run-1' } }, meta: { sentFrom: 'rig' } }],
+      [options, agent('Choose one <options><option>Yes</option><option>No</option></options>')],
+      [options + 1, { role: 'user', content: { type: 'text', text: RECAP_REQUEST }, meta: { sentFrom: 'web', expectsAcceptance: true } }],
+      [receipt, { role: 'session', content: { id: 'accepted:recap', time: 4000, role: 'agent',
+        ev: { t: 'user-message-accepted', id: 'msg-' + receipt, ref: 'recap', runId: 'run-1' } }, meta: { sentFrom: 'rig' } }],
     ]);
-    const wire = await Promise.all(Array.from({ length: 30 }, (_, index) => index + 1).map(async (seq) => ({
-      id: seq === 10 ? 'recap' : 'row-' + seq, seq, createdAt: 200,
+    const wire = await Promise.all(Array.from({ length: head }, (_, index) => index + 1).map(async (seq) => ({
+      id: seq === options + 1 ? 'recap' : 'row-' + seq, seq, createdAt: 200,
       content: { t: 'encrypted', c: await client.encryption.encrypt(raws.get(seq) ?? agent('Recap line ' + seq), null) } })));
     fetchMock.mockImplementation(async (url: string) => {
       if (url.includes('/v2/sessions')) return response({ sessions: [session], hasNext: false });
