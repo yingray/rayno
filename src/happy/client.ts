@@ -218,9 +218,6 @@ export class HappyClient implements DemoAdapter {
   private attentionWaiting: (() => void)[] = [];
   // The background scans that wait for a slot, by session.
   private attentionQueued = new Map<string, Promise<void>>();
-  // The retry timers of failed baseline scans for open chats, with the failures in a row.
-  private baselineTimers = new Map<string, number>();
-  private baselineFailures = new Map<string, number>();
   // The sessions whose rows the session list shows now.
   private shownSessions = new Set<string>();
   private machineRequest: Promise<void> = Promise.resolve();
@@ -493,18 +490,8 @@ export class HappyClient implements DemoAdapter {
     let state = this.attention.get(id);
     if (!state) {
       const head = this.sessions.get(id)?.wire.seq;
-      const saved = this.readLocal('attention.' + id);
-      const baseline = !this.attentionInitialized && Number.isSafeInteger(head) && head >= 0 ? head : 0;
-      state = restoreClassifiedAttention(saved, baseline);
-      // A new device marks the messages of an older session as read and seen, so the session needs no scan.
-      // Its next message scans the new rows. An open of its chat scans from the newest row and finds pending options.
-      // Without the saved marker, the open of the chat cannot find the baseline. Then the session keeps its scan.
-      if (!saved && !this.attentionInitialized && this.sessions.has(id) && !this.recentSession(id)) {
-        try {
-          this.writeLocal('attentionBaseline.' + id, String(baseline));
-          state = { ...state, inspectedSeq: baseline };
-        } catch { /* A shown row or an open scans the session. */ }
-      }
+      state = restoreClassifiedAttention(this.readLocal('attention.' + id),
+        !this.attentionInitialized && Number.isSafeInteger(head) && head >= 0 ? head : 0);
       this.attention.set(id, state);
       this.saveAttention(id);
     }
@@ -812,9 +799,6 @@ export class HappyClient implements DemoAdapter {
     this.readingSessions.clear();
     this.shownSessions.clear();
     this.attentionQueued.clear();
-    this.baselineTimers.forEach((timer) => window.clearTimeout(timer));
-    this.baselineTimers.clear();
-    this.baselineFailures.clear();
   }
   async refresh(force = false): Promise<void> {
     if (this.snapshot.offline) return;
@@ -924,7 +908,7 @@ export class HappyClient implements DemoAdapter {
   }
   private async refreshRecords(full: boolean) {
     const presenceRevision = this.presenceRevision;
-    const startedAt = Date.now(), connectionChanges = this.connectionChanges;
+    const startedAt = Date.now(), connectionChanges = this.connectionChanges, connected = !!this.socket?.connected;
     const machineRows = this.request('/v1/machines');
     // The first page waits for this read and reports its failure.
     machineRows.catch(() => {});
@@ -971,8 +955,9 @@ export class HappyClient implements DemoAdapter {
     this.serverRead = true;
     this.sessionsChangedAt = changedAt;
     if (full) this.fullReadAt = startedAt;
-    // A connection change during this read can hide a delete after its rows arrived. Then the next complete read stays due.
-    if (full && this.connectionChanges === connectionChanges) {
+    // The socket reports deletes only while it is connected. A complete read ends the due read only when the socket
+    // stayed connected for the whole read. Otherwise the timer reads the complete list again.
+    if (full && connected && this.connectionChanges === connectionChanges) {
       this.reconcileDue = false;
       window.clearTimeout(this.fullReadTimer);
       this.fullReadTimer = undefined;
@@ -988,10 +973,8 @@ export class HappyClient implements DemoAdapter {
     return [...this.sessions.keys()].filter((id) =>
       (this.recentSession(id) || this.shownSessions.has(id)) && this.attentionPending(id));
   }
-  // An open chat can keep its new-device baseline after a failed scan, for example offline. Each list read tries again.
   private async scanPending(pending: string[]) {
-    await Promise.all([...pending.map((id) => this.scanInBackground(id)),
-      ...[...this.activeSessions].map((id) => this.scanBaseline(id).catch(() => { /* The next list read tries again. */ }))]);
+    await Promise.all(pending.map((id) => this.scanInBackground(id)));
   }
   // Read the complete list in the background, FULL_READ_INTERVAL after the last complete read. Each call sets the timer
   // again, because a complete read moves the deadline, and a device sleep can stop the timer while the clock moves on.
@@ -1035,10 +1018,8 @@ export class HappyClient implements DemoAdapter {
   }
   private async scanInSlot(id: string) {
     try {
-      // An earlier scan or a socket update can read the session while this one waits. A scan that this call shares
-      // can start before the read that raised the seq. Then it ends below the new head, so scan once more.
-      for (let pass = 0; pass < 2 && !this.disposed && this.sessions.has(id) && this.attentionPending(id); pass++)
-        await this.inspectAttention(id);
+      // An earlier scan or a socket update can read the session while this one waits.
+      if (!this.disposed && this.sessions.has(id) && this.attentionPending(id)) await this.inspectAttention(id);
     } catch {
       // Keep the last attention state; a background scan is not a workspace connection failure.
     } finally {
@@ -1050,7 +1031,7 @@ export class HappyClient implements DemoAdapter {
   /**
    * The session list reports the rows on screen. A row that shows starts the attention scan of an older session,
    * which the list read skips. An activity event can make that session recent after the list read, so a shown row
-   * scans any session with new rows. A running scan can end below the head, so the row joins it and checks again.
+   * scans any session with new rows. A running scan reads until the head, so the row joins it.
    */
   setSessionShown(id: string, shown: boolean) {
     if (this.disposed) return;
@@ -1126,55 +1107,38 @@ export class HappyClient implements DemoAdapter {
       else void this.inspectAttention(id).catch(() => { /* Retain the last attention state until the next scan. */ });
     }, hidden ? HIDDEN_ATTENTION_SCAN_INTERVAL : ATTENTION_SCAN_INTERVAL));
   }
+  // Every caller that finds a running scan shares it. A list read or a message can raise the seq while the scan runs,
+  // so the scan reads again until it reaches the head. A pass reads at least up to the seq at its start, so the scan
+  // reads again only when the seq rose during the pass.
+  // The scan leaves attentionRequests with no wait after its last check, so a later caller starts a new scan.
   private inspectAttention(id: string): Promise<void> {
     const existing = this.attentionRequests.get(id);
     if (existing) return existing;
-    const request = this.fetchAttention(id).finally(() => this.attentionRequests.delete(id));
+    const seq = () => this.sessions.get(id)?.wire.seq || 0;
+    const scan = async () => {
+      try {
+        for (;;) {
+          const head = seq();
+          await this.fetchAttention(id);
+          if (this.disposed || !this.sessions.has(id) || !this.attentionPending(id) || seq() <= head) return;
+        }
+      } finally {
+        if (this.attentionRequests.get(id) === request) this.attentionRequests.delete(id);
+      }
+    };
+    const request = scan();
     this.attentionRequests.set(id, request);
     return request;
   }
   // The list read skips the scan of an older session. The open of its chat scans the new rows.
   private async scanOnOpen(id: string) {
-    if (this.readLocal('attentionBaseline.' + id)) return this.scanBaseline(id);
     // Before the first list read, that read scans the open chat.
     if (this.serverRead && this.sessions.has(id) && this.attentionPending(id)) await this.scanInBackground(id);
   }
-  // A new-device baseline has no scan below it. So the first scan of the open chat has no boundary, and options that
-  // wait for a reply show again. The read position does not change.
-  private async scanBaseline(id: string) {
-    const key = 'attentionBaseline.' + id;
-    if (!this.readLocal(key)) return;
-    // A scan that ends can start the next one, for example after a reconnect read. Wait until no scan runs.
-    for (let running = this.attentionRequests.get(id); running; running = this.attentionRequests.get(id))
-      await running.catch(() => {});
-    if (this.disposed || !this.sessions.has(id) || !this.readLocal(key)) return;
-    const request = this.fetchAttention(id, true).finally(() => this.attentionRequests.delete(id));
-    this.attentionRequests.set(id, request);
-    try {
-      await request;
-    } catch (error) {
-      this.retryBaseline(id);
-      throw error;
-    }
-    this.baselineFailures.delete(id);
-    try { this.storage.removeItem(this.storageKey + key); } catch { /* The next open scans again. */ }
-  }
-  // A failed baseline scan leaves no pending attention, so no other scan tries again. Retry with backoff while the
-  // chat stays open. Offline, the list read after the reconnect tries again.
-  private retryBaseline(id: string) {
-    if (this.disposed || this.baselineTimers.has(id) || !this.activeSessions.has(id)) return;
-    const failures = (this.baselineFailures.get(id) || 0) + 1;
-    this.baselineFailures.set(id, failures);
-    this.baselineTimers.set(id, window.setTimeout(() => {
-      this.baselineTimers.delete(id);
-      if (this.disposed || this.snapshot.offline || !this.activeSessions.has(id)) return;
-      void this.scanBaseline(id).catch(() => { /* The next timer or list read tries again. */ });
-    }, Math.min(SYNC_RETRY_MAX, SYNC_RETRY_MIN * 2 ** (failures - 1))));
-  }
-  private async fetchAttention(id: string, fromNewest = false) {
+  private async fetchAttention(id: string) {
     const source = this.getSession(id);
     const previous = this.sessionAttention(id);
-    const boundary = fromNewest ? -1 : previous.inspectedSeq;
+    const boundary = previous.inspectedSeq;
     let head = source.wire.seq || 0;
     const needAssistant = head > previous.readSeq;
     const receipts = sendsMessageReceipts(source.metadata);

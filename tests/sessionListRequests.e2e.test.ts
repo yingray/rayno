@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 import { HappyServer } from './fixtures/HappyServer';
 import { WorkspacePage } from './pages/WorkspacePage';
 
@@ -12,17 +11,10 @@ const addOldSessions = async (server: HappyServer, count: number) => {
     server.sessions.at(-1)!.seq = 2;
   }
 };
-// The old sessions whose messages the client read after request number `from`.
-const scannedSessions = (server: HappyServer, from = 0) => new Set(server.requests.slice(from)
-  .filter((request) => request.method === 'GET' && /^\/v3\/sessions\/old-[^/]+\/messages\?/.test(request.path))
-  .map((request) => request.path.split('/')[3]));
-// A client before attention classification version 2 saved these states. This client reads each session again.
-const useEarlierAttentionStates = (page: Page) => page.evaluate(() => {
-  for (const key of Object.keys(localStorage).filter((key) => key.includes('.attention.old-'))) {
-    const { classificationVersion: _version, ...state } = JSON.parse(localStorage.getItem(key)!);
-    localStorage.setItem(key, JSON.stringify({ ...state, inspectedSeq: 1 }));
-  }
-});
+const oldScans = (server: HappyServer) => server.requests
+  .filter((request) => request.method === 'GET' && /^\/v3\/sessions\/old-[^/]+\/messages\?/.test(request.path));
+// The old sessions whose messages the client read.
+const scannedSessions = (server: HappyServer) => new Set(oldScans(server).map((request) => request.path.split('/')[3]));
 const showArchive = async (workspace: WorkspacePage, newest: string) => {
   // A phone in landscape shows a navigation heading too, so wait for the list instead of one heading.
   await workspace.route('/sessions');
@@ -31,7 +23,7 @@ const showArchive = async (workspace: WorkspacePage, newest: string) => {
 };
 
 // A large account has hundreds of old sessions. A cold start must not read the messages of each one.
-test('a new device should not scan old sessions, and a known device should scan only the rows that show', async ({ page }) => {
+test('a cold start should scan old sessions only when their rows show, without unread marks', async ({ page }) => {
   test.setTimeout(90000);
   // Arrange
   const server = new HappyServer();
@@ -40,29 +32,20 @@ test('a new device should not scan old sessions, and a known device should scan 
   const workspace = new WorkspacePage(page);
   // Act
   await showArchive(workspace, 'old-499');
-  await workspace.sessionList().getByText('Old session old-000', { exact: true }).scrollIntoViewIfNeeded();
-  await page.waitForLoadState('networkidle');
   // Assert
-  expect(scannedSessions(server).size).toBe(0);
+  await expect.poll(() => scannedSessions(server).has('old-499')).toBe(true);
+  await page.waitForLoadState('networkidle');
+  expect(scannedSessions(server).size).toBeLessThan(40);
+  expect(scannedSessions(server).has('old-000')).toBe(false);
+  // The client knows no boundary for these sessions, so each scan starts with a small page.
+  expect(oldScans(server).every((request) => request.path.endsWith('&limit=20'))).toBe(true);
+  // A new device marks the messages of old sessions as read.
   await expect(workspace.sessionList().getByRole('img', { name: 'Unread', exact: true })).toHaveCount(0);
   // Act
-  await useEarlierAttentionStates(page);
-  const reload = server.requests.length;
-  await page.reload();
-  await showArchive(workspace, 'old-499');
-  // Assert
-  await expect.poll(() => scannedSessions(server, reload).has('old-499')).toBe(true);
-  await page.waitForLoadState('networkidle');
-  expect(scannedSessions(server, reload).size).toBeLessThan(40);
-  expect(scannedSessions(server, reload).has('old-000')).toBe(false);
-  // The client knows no boundary for these sessions, so each scan starts with a small page.
-  expect(server.requests.slice(reload).filter((request) => /^\/v3\/sessions\/old-[^/]+\/messages\?/.test(request.path))
-    .every((request) => request.path.endsWith('&limit=20'))).toBe(true);
-  // Act
   await workspace.sessionList().getByText('Old session old-000', { exact: true }).scrollIntoViewIfNeeded();
   // Assert
-  await expect.poll(() => scannedSessions(server, reload).has('old-000')).toBe(true);
-  expect(scannedSessions(server, reload).size).toBeLessThan(80);
+  await expect.poll(() => scannedSessions(server).has('old-000')).toBe(true);
+  expect(scannedSessions(server).size).toBeLessThan(80);
 });
 
 test('phone widths and landscape should scan the old sessions whose rows show after a scroll', async ({ browser, browserName }) => {
@@ -77,17 +60,13 @@ test('phone widths and landscape should scan the old sessions whose rows show af
     await addOldSessions(server, 60);
     const workspace = new WorkspacePage(page);
     await showArchive(workspace, 'old-059');
-    await useEarlierAttentionStates(page);
-    const reload = server.requests.length;
-    await page.reload();
-    await showArchive(workspace, 'old-059');
     // A short viewport can show only part of the first row, so a scan of the newest old session is not certain here.
     await page.waitForLoadState('networkidle');
-    expect(scannedSessions(server, reload).has('old-000'), JSON.stringify(viewport)).toBe(false);
+    expect(scannedSessions(server).has('old-000'), JSON.stringify(viewport)).toBe(false);
     // Act
     await workspace.sessionList().getByText('Old session old-000', { exact: true }).scrollIntoViewIfNeeded();
     // Assert
-    await expect.poll(() => scannedSessions(server, reload).has('old-000'), { message: JSON.stringify(viewport) }).toBe(true);
+    await expect.poll(() => scannedSessions(server).has('old-000'), { message: JSON.stringify(viewport) }).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await context.close();
   }
