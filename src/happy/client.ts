@@ -218,6 +218,9 @@ export class HappyClient implements DemoAdapter {
   private attentionWaiting: (() => void)[] = [];
   // The background scans that wait for a slot, by session.
   private attentionQueued = new Map<string, Promise<void>>();
+  // The retry timers of failed baseline scans for open chats, with the failures in a row.
+  private baselineTimers = new Map<string, number>();
+  private baselineFailures = new Map<string, number>();
   // The sessions whose rows the session list shows now.
   private shownSessions = new Set<string>();
   private machineRequest: Promise<void> = Promise.resolve();
@@ -495,9 +498,12 @@ export class HappyClient implements DemoAdapter {
       state = restoreClassifiedAttention(saved, baseline);
       // A new device marks the messages of an older session as read and seen, so the session needs no scan.
       // Its next message scans the new rows. An open of its chat scans from the newest row and finds pending options.
+      // Without the saved marker, the open of the chat cannot find the baseline. Then the session keeps its scan.
       if (!saved && !this.attentionInitialized && this.sessions.has(id) && !this.recentSession(id)) {
-        state = { ...state, inspectedSeq: baseline };
-        try { this.writeLocal('attentionBaseline.' + id, String(baseline)); } catch { /* Opening the chat does not scan it. */ }
+        try {
+          this.writeLocal('attentionBaseline.' + id, String(baseline));
+          state = { ...state, inspectedSeq: baseline };
+        } catch { /* A shown row or an open scans the session. */ }
       }
       this.attention.set(id, state);
       this.saveAttention(id);
@@ -652,6 +658,8 @@ export class HappyClient implements DemoAdapter {
       this.reconcileDue = true;
       this.missedUpdates = true;
       this.connectionChanges++;
+      // The list reads over HTTP can work while the socket stays down. Then the timer does the complete read.
+      this.scheduleFullRead();
       this.patch({ connection: 'disconnected' });
     });
     this.socket.on('connect_error', () =>
@@ -804,6 +812,9 @@ export class HappyClient implements DemoAdapter {
     this.readingSessions.clear();
     this.shownSessions.clear();
     this.attentionQueued.clear();
+    this.baselineTimers.forEach((timer) => window.clearTimeout(timer));
+    this.baselineTimers.clear();
+    this.baselineFailures.clear();
   }
   async refresh(force = false): Promise<void> {
     if (this.snapshot.offline) return;
@@ -982,9 +993,11 @@ export class HappyClient implements DemoAdapter {
     await Promise.all([...pending.map((id) => this.scanInBackground(id)),
       ...[...this.activeSessions].map((id) => this.scanBaseline(id).catch(() => { /* The next list read tries again. */ }))]);
   }
-  // Read the complete list in the background, FULL_READ_INTERVAL after the last complete read.
+  // Read the complete list in the background, FULL_READ_INTERVAL after the last complete read. Each call sets the timer
+  // again, because a complete read moves the deadline, and a device sleep can stop the timer while the clock moves on.
   private scheduleFullRead() {
-    if (this.fullReadTimer !== undefined || this.disposed) return;
+    if (this.disposed) return;
+    window.clearTimeout(this.fullReadTimer);
     const wait = Math.min(FULL_READ_INTERVAL, Math.max(0, this.fullReadAt + FULL_READ_INTERVAL - Date.now()));
     this.fullReadTimer = window.setTimeout(() => {
       this.fullReadTimer = undefined;
@@ -1037,7 +1050,7 @@ export class HappyClient implements DemoAdapter {
   /**
    * The session list reports the rows on screen. A row that shows starts the attention scan of an older session,
    * which the list read skips. An activity event can make that session recent after the list read, so a shown row
-   * scans any session with new rows. A running scan covers the row.
+   * scans any session with new rows. A running scan can end below the head, so the row joins it and checks again.
    */
   setSessionShown(id: string, shown: boolean) {
     if (this.disposed) return;
@@ -1047,7 +1060,7 @@ export class HappyClient implements DemoAdapter {
     }
     if (this.shownSessions.has(id)) return;
     this.shownSessions.add(id);
-    if (!this.serverRead || !this.sessions.has(id) || this.attentionRequests.has(id) || !this.attentionPending(id)) return;
+    if (!this.serverRead || !this.sessions.has(id) || !this.attentionPending(id)) return;
     void this.scanInBackground(id);
   }
   private async applyMachines(machineRows: Json, presenceRevision: number) {
@@ -1137,8 +1150,26 @@ export class HappyClient implements DemoAdapter {
     if (this.disposed || !this.sessions.has(id) || !this.readLocal(key)) return;
     const request = this.fetchAttention(id, true).finally(() => this.attentionRequests.delete(id));
     this.attentionRequests.set(id, request);
-    await request;
+    try {
+      await request;
+    } catch (error) {
+      this.retryBaseline(id);
+      throw error;
+    }
+    this.baselineFailures.delete(id);
     try { this.storage.removeItem(this.storageKey + key); } catch { /* The next open scans again. */ }
+  }
+  // A failed baseline scan leaves no pending attention, so no other scan tries again. Retry with backoff while the
+  // chat stays open. Offline, the list read after the reconnect tries again.
+  private retryBaseline(id: string) {
+    if (this.disposed || this.baselineTimers.has(id) || !this.activeSessions.has(id)) return;
+    const failures = (this.baselineFailures.get(id) || 0) + 1;
+    this.baselineFailures.set(id, failures);
+    this.baselineTimers.set(id, window.setTimeout(() => {
+      this.baselineTimers.delete(id);
+      if (this.disposed || this.snapshot.offline || !this.activeSessions.has(id)) return;
+      void this.scanBaseline(id).catch(() => { /* The next timer or list read tries again. */ });
+    }, Math.min(SYNC_RETRY_MAX, SYNC_RETRY_MIN * 2 ** (failures - 1))));
   }
   private async fetchAttention(id: string, fromNewest = false) {
     const source = this.getSession(id);

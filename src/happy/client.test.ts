@@ -779,6 +779,20 @@ describe('Happy client protocol', () => {
     // Assert
     await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
   });
+  it('should do a complete read on the timer while the socket stays down', async () => {
+    // Arrange
+    let rows = [session, { ...session, id: 'deleted' }];
+    fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
+      ? response({ sessions: url.includes('changedSince=') ? [] : rows, hasNext: false })
+      : url.endsWith('/v1/machines') ? response([]) : response({ messages: [], hasMore: false }));
+    await start();
+    rows = [session];
+    vi.mocked(Date.now).mockReturnValue(1000000 + 11 * 60 * 1000);
+    // Act
+    socket.handlers.get('disconnect')?.();
+    // Assert
+    await vi.waitFor(() => expect(client.getSnapshot().sessions.map((row) => row.id)).toEqual(['session']), { interval: 1 });
+  });
   it('should read every session on a manual retry', async () => {
     // Arrange
     await start();
@@ -1071,6 +1085,72 @@ describe('Happy client protocol', () => {
       // Assert
       await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
       expect(client.readLocal('attentionBaseline.session')).toBeNull();
+      stop();
+    });
+    it('should retry a failed baseline scan while the chat stays open', async () => {
+      // Arrange
+      await start();
+      let fail = true;
+      fetchMock.mockImplementation(async (url: string) => {
+        if (fail && url.endsWith('before_seq=131&limit=100')) { fail = false; return response({ error: 'down' }, 503); }
+        return page(url);
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+      try {
+        const stop = client.watchSession('session');
+        await vi.waitFor(() => expect(fail).toBe(false), { interval: 1 });
+        await vi.waitFor(() => expect(client.getSnapshot().histories.session?.loaded).toBe(true), { interval: 1 });
+        expect(client.getSnapshot().sessions[0].needsReply).toBe(false);
+        // Act
+        await vi.advanceTimersByTimeAsync(1000);
+        // Assert
+        await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
+        expect(client.readLocal('attentionBaseline.session')).toBeNull();
+        stop();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('should scan again when a shown row joins a scan that ends below the head', async () => {
+      // Arrange
+      client.writeLocal('attention.session', JSON.stringify({ readSeq: 150, assistantSeq: 150, userSeq: 1, optionsSeq: 0,
+        inspectedSeq: 150, classificationVersion: 2 }));
+      await start();
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let hold = true;
+      fetchMock.mockImplementation(async (url: string) => {
+        const result = await page(url);
+        if (url.includes('/messages?') && hold) { hold = false; await held; }
+        return result;
+      });
+      socket.handlers.get('ephemeral')?.({ type: 'session-event', sessionId: 'session', kind: 'done' });
+      await vi.waitFor(() => expect(hold).toBe(false), { interval: 1 });
+      // The options at seq 151 arrive while the realtime update is missed. The update for seq 152 arrives.
+      wire.push({ ...(await row(2)), id: 'row-151', seq: 151 }, await row(152));
+      socket.handlers.get('update')?.({ body: { t: 'new-message', sid: 'session', message: wire.at(-1) } });
+      await vi.waitFor(() => expect(client.getSnapshot().sessions[0].unread).toBe(true), { interval: 1 });
+      // Act
+      client.setSessionShown('session', true);
+      release();
+      // Assert
+      await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
+    });
+    it('should keep the scan of an older session when storage cannot save its baseline', async () => {
+      // Arrange
+      const storage: Storage = (client as any).storage;
+      const write = storage.setItem.bind(storage);
+      vi.spyOn(storage, 'setItem').mockImplementation((key: string, value: string) => {
+        if (key.includes('attentionBaseline.')) throw new DOMException('Storage is full.', 'QuotaExceededError');
+        write(key, value);
+      });
+      await start();
+      expect(fetchMock.mock.calls.filter(([url]) => (url as string).includes('/messages?'))).toHaveLength(0);
+      // Act
+      const stop = client.watchSession('session');
+      // Assert
+      await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
       stop();
     });
     it('should scan a shown row whose session an activity event made active after the list read', async () => {
