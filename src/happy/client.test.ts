@@ -1081,6 +1081,66 @@ describe('Happy client protocol', () => {
       await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
       stop();
     });
+    it.each([['its chat is open', true], ['its row shows', false]])(
+      'should retry a failed scan without another list read while %s', async (_name, open) => {
+        // Arrange
+        await start();
+        let fail = true;
+        fetchMock.mockImplementation(async (url: string) => {
+          if (fail && url.endsWith('before_seq=131&limit=100')) { fail = false; return response({ error: 'down' }, 503); }
+          return page(url);
+        });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+        try {
+          const stop = open ? client.watchSession('session') : () => client.setSessionShown('session', false);
+          if (!open) client.setSessionShown('session', true);
+          await vi.waitFor(() => expect(fail).toBe(false), { interval: 1 });
+          expect(client.getSnapshot().sessions[0].needsReply).toBe(false);
+          // Act
+          await vi.advanceTimersByTimeAsync(1000);
+          // Assert
+          await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
+          stop();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    it('should stop the retries of a scan that keeps failing', async () => {
+      // Arrange
+      await start();
+      fetchMock.mockImplementation(async (url: string) => url.includes('/messages?') ? response({ error: 'gone' }, 404) : page(url));
+      const scans = () => fetchMock.mock.calls.filter(([url]) => (url as string).includes('/messages?')).length;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+      try {
+        // Act
+        client.setSessionShown('session', true);
+        for (let minute = 0; minute < 10; minute++) await vi.advanceTimersByTimeAsync(60000);
+        // Assert
+        expect(scans()).toBe(6);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('should scan an older session again when a previous build saved a baseline marker for it', async () => {
+      // Arrange
+      client.writeLocal('attentionInitialized', 'true');
+      client.writeLocal('attention.session', JSON.stringify({ readSeq: 150, assistantSeq: 0, userSeq: 0, optionsSeq: 0,
+        inspectedSeq: 150, classificationVersion: 2 }));
+      client.writeLocal('attentionBaseline.session', '150');
+      client.dispose();
+      client = await HappyClient.create(credentials);
+      await start();
+      // Act
+      const stop = client.watchSession('session');
+      // Assert
+      await vi.waitFor(() => expect(client.getSnapshot().sessions[0].needsReply).toBe(true), { interval: 1 });
+      expect(client.getSnapshot().sessions[0].unread).toBe(false);
+      expect(client.readLocal('attentionBaseline.session')).toBeNull();
+      expect(JSON.parse(client.readLocal('attention.session')!)).toMatchObject({ readSeq: 150, inspectedSeq: 150, optionsSeq: 2 });
+      stop();
+    });
     it('should scan again when a shown row joins a scan that ends below the head', async () => {
       // Arrange
       client.writeLocal('attention.session', JSON.stringify({ readSeq: 150, assistantSeq: 150, userSeq: 1, optionsSeq: 0,

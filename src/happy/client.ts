@@ -107,6 +107,8 @@ const SYNC_WARNING_FAILURES = 3;
 const ATTENTION_SCAN_INTERVAL = 5000;
 // Background attention scans that run at the same time, for the list read and the rows on screen together.
 const ATTENTION_SCANS = 4;
+// A failed scan of a session on screen or open tries again this many times. Then the next list read or open scans it.
+const SCAN_RETRIES = 5;
 // After a list read, a session gets an attention scan only when it is active, open, on screen, or changed in this window.
 // An older session has no new messages, so its scan waits until its row shows.
 const RECENT_ATTENTION = 7 * 24 * 60 * 60 * 1000;
@@ -218,6 +220,9 @@ export class HappyClient implements DemoAdapter {
   private attentionWaiting: (() => void)[] = [];
   // The background scans that wait for a slot, by session.
   private attentionQueued = new Map<string, Promise<void>>();
+  // The retry timers of failed scans for sessions on screen or open, with the failures in a row.
+  private scanRetryTimers = new Map<string, number>();
+  private scanFailures = new Map<string, number>();
   // The sessions whose rows the session list shows now.
   private shownSessions = new Set<string>();
   private machineRequest: Promise<void> = Promise.resolve();
@@ -492,6 +497,17 @@ export class HappyClient implements DemoAdapter {
       const head = this.sessions.get(id)?.wire.seq;
       state = restoreClassifiedAttention(this.readLocal('attention.' + id),
         !this.attentionInitialized && Number.isSafeInteger(head) && head >= 0 ? head : 0);
+      // Builds of 2026-11-21 and 2026-11-22 marked old sessions on a new device as checked without a read, with this
+      // marker. Keep the read position and scan the session again. Write the saved state first, because
+      // saveAttention keeps the highest saved values.
+      const marker = 'attentionBaseline.' + id;
+      if (this.readLocal(marker) !== null) {
+        state = { ...state, inspectedSeq: -1 };
+        try {
+          this.writeLocal('attention.' + id, JSON.stringify({ ...state, classificationVersion: 2 }));
+          this.storage.removeItem(this.storageKey + marker);
+        } catch { /* The next visit tries again. */ }
+      }
       this.attention.set(id, state);
       this.saveAttention(id);
     }
@@ -799,6 +815,9 @@ export class HappyClient implements DemoAdapter {
     this.readingSessions.clear();
     this.shownSessions.clear();
     this.attentionQueued.clear();
+    this.scanRetryTimers.forEach((timer) => window.clearTimeout(timer));
+    this.scanRetryTimers.clear();
+    this.scanFailures.clear();
   }
   async refresh(force = false): Promise<void> {
     if (this.snapshot.offline) return;
@@ -1120,8 +1139,12 @@ export class HappyClient implements DemoAdapter {
         for (;;) {
           const head = seq();
           await this.fetchAttention(id);
-          if (this.disposed || !this.sessions.has(id) || !this.attentionPending(id) || seq() <= head) return;
+          if (this.disposed || !this.sessions.has(id) || !this.attentionPending(id) || seq() <= head) break;
         }
+        this.scanFailures.delete(id);
+      } catch (error) {
+        this.retryScan(id);
+        throw error;
       } finally {
         if (this.attentionRequests.get(id) === request) this.attentionRequests.delete(id);
       }
@@ -1129,6 +1152,23 @@ export class HappyClient implements DemoAdapter {
     const request = scan();
     this.attentionRequests.set(id, request);
     return request;
+  }
+  // A failed scan of a session on screen or open tries again with backoff, because the user can wait for its marks.
+  // Other sessions wait for the next list read. Offline, the list read after the reconnect scans the session.
+  private retryScan(id: string) {
+    const watched = () => this.shownSessions.has(id) || this.activeSessions.has(id);
+    if (this.disposed || this.scanRetryTimers.has(id) || !watched()) return;
+    const failures = (this.scanFailures.get(id) || 0) + 1;
+    if (failures > SCAN_RETRIES) {
+      this.scanFailures.delete(id);
+      return;
+    }
+    this.scanFailures.set(id, failures);
+    this.scanRetryTimers.set(id, window.setTimeout(() => {
+      this.scanRetryTimers.delete(id);
+      if (this.disposed || this.snapshot.offline || !this.sessions.has(id) || !watched() || !this.attentionPending(id)) return;
+      void this.scanInBackground(id);
+    }, Math.min(SYNC_RETRY_MAX, SYNC_RETRY_MIN * 2 ** (failures - 1))));
   }
   // The list read skips the scan of an older session. The open of its chat scans the new rows.
   private async scanOnOpen(id: string) {
