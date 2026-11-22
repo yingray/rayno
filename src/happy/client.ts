@@ -216,6 +216,8 @@ export class HappyClient implements DemoAdapter {
   private attentionTimers = new Map<string, number>();
   private attentionSlots = 0;
   private attentionWaiting: (() => void)[] = [];
+  // The background scans that wait for a slot, by session.
+  private attentionQueued = new Map<string, Promise<void>>();
   // The sessions whose rows the session list shows now.
   private shownSessions = new Set<string>();
   private machineRequest: Promise<void> = Promise.resolve();
@@ -801,6 +803,7 @@ export class HappyClient implements DemoAdapter {
     this.fileIndexes.clear();
     this.readingSessions.clear();
     this.shownSessions.clear();
+    this.attentionQueued.clear();
   }
   async refresh(force = false): Promise<void> {
     if (this.snapshot.offline) return;
@@ -974,8 +977,10 @@ export class HappyClient implements DemoAdapter {
     return [...this.sessions.keys()].filter((id) =>
       (this.recentSession(id) || this.shownSessions.has(id)) && this.attentionPending(id));
   }
+  // An open chat can keep its new-device baseline after a failed scan, for example offline. Each list read tries again.
   private async scanPending(pending: string[]) {
-    await Promise.all(pending.map((id) => this.scanInBackground(id)));
+    await Promise.all([...pending.map((id) => this.scanInBackground(id)),
+      ...[...this.activeSessions].map((id) => this.scanBaseline(id).catch(() => { /* The next list read tries again. */ }))]);
   }
   // Read the complete list in the background, FULL_READ_INTERVAL after the last complete read.
   private scheduleFullRead() {
@@ -1000,9 +1005,22 @@ export class HappyClient implements DemoAdapter {
     return !!wire.active || this.activeSessions.has(id) || Date.now() - changedAt < RECENT_ATTENTION;
   }
   // At most ATTENTION_SCANS scans run at a time. A scan that ends gives its slot to the next one in the queue.
-  private async scanInBackground(id: string) {
-    if (this.attentionSlots < ATTENTION_SCANS) this.attentionSlots++;
-    else await new Promise<void>((resolve) => this.attentionWaiting.push(resolve));
+  // A scan that waits checks the session only when it starts, so a second request for that session joins it.
+  private scanInBackground(id: string): Promise<void> {
+    const queued = this.attentionQueued.get(id);
+    if (queued) return queued;
+    if (this.attentionSlots < ATTENTION_SCANS) {
+      this.attentionSlots++;
+      return this.scanInSlot(id);
+    }
+    const scan = new Promise<void>((resolve) => this.attentionWaiting.push(resolve)).then(() => {
+      if (this.attentionQueued.get(id) === scan) this.attentionQueued.delete(id);
+      return this.scanInSlot(id);
+    });
+    this.attentionQueued.set(id, scan);
+    return scan;
+  }
+  private async scanInSlot(id: string) {
     try {
       // An earlier scan or a socket update can read the session while this one waits. A scan that this call shares
       // can start before the read that raised the seq. Then it ends below the new head, so scan once more.
@@ -1018,7 +1036,8 @@ export class HappyClient implements DemoAdapter {
   }
   /**
    * The session list reports the rows on screen. A row that shows starts the attention scan of an older session,
-   * which the list read skips. A recent session gets its scan from the list read and the socket updates.
+   * which the list read skips. An activity event can make that session recent after the list read, so a shown row
+   * scans any session with new rows. A running scan covers the row.
    */
   setSessionShown(id: string, shown: boolean) {
     if (this.disposed) return;
@@ -1028,7 +1047,7 @@ export class HappyClient implements DemoAdapter {
     }
     if (this.shownSessions.has(id)) return;
     this.shownSessions.add(id);
-    if (!this.serverRead || !this.sessions.has(id) || this.recentSession(id) || !this.attentionPending(id)) return;
+    if (!this.serverRead || !this.sessions.has(id) || this.attentionRequests.has(id) || !this.attentionPending(id)) return;
     void this.scanInBackground(id);
   }
   private async applyMachines(machineRows: Json, presenceRevision: number) {
@@ -1101,18 +1120,21 @@ export class HappyClient implements DemoAdapter {
     this.attentionRequests.set(id, request);
     return request;
   }
-  // The list read skips the scan of an older session. The open of its chat scans the new rows. A new-device baseline
-  // has no scan below it, so the first open scans without a boundary, and options that wait for a reply show again.
-  // The read position does not change.
+  // The list read skips the scan of an older session. The open of its chat scans the new rows.
   private async scanOnOpen(id: string) {
+    if (this.readLocal('attentionBaseline.' + id)) return this.scanBaseline(id);
+    // Before the first list read, that read scans the open chat.
+    if (this.serverRead && this.sessions.has(id) && this.attentionPending(id)) await this.scanInBackground(id);
+  }
+  // A new-device baseline has no scan below it. So the first scan of the open chat has no boundary, and options that
+  // wait for a reply show again. The read position does not change.
+  private async scanBaseline(id: string) {
     const key = 'attentionBaseline.' + id;
-    if (!this.readLocal(key)) {
-      // Before the first list read, that read scans the open chat.
-      if (this.serverRead && this.sessions.has(id) && this.attentionPending(id)) await this.scanInBackground(id);
-      return;
-    }
-    await this.attentionRequests.get(id)?.catch(() => {});
-    if (this.disposed || !this.sessions.has(id) || this.attentionRequests.has(id)) return;
+    if (!this.readLocal(key)) return;
+    // A scan that ends can start the next one, for example after a reconnect read. Wait until no scan runs.
+    for (let running = this.attentionRequests.get(id); running; running = this.attentionRequests.get(id))
+      await running.catch(() => {});
+    if (this.disposed || !this.sessions.has(id) || !this.readLocal(key)) return;
     const request = this.fetchAttention(id, true).finally(() => this.attentionRequests.delete(id));
     this.attentionRequests.set(id, request);
     await request;
