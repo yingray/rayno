@@ -236,6 +236,10 @@ export class HappyClient implements DemoAdapter {
   private fullReadAt = 0;
   private reconcileDue = false;
   private fullReadTimer: number | undefined;
+  // The number of socket disconnects. A complete read that a disconnect interrupts does not end `reconcileDue`.
+  private disconnects = 0;
+  // True from a socket disconnect until the next connect. A list read that started before the outage misses its updates.
+  private missedUpdates = false;
   private presenceRevision = 0;
   private sessionPresence = new Map<string, number>();
   private machinePresence = new Map<string, number>();
@@ -626,13 +630,18 @@ export class HappyClient implements DemoAdapter {
       this.rpcSinceConnect = false;
       this.patch({ connection: 'connected', connectionError: '' });
       this.socket?.emit('app-state', { state: activity() });
-      this.syncInBackground(this.fullRefresh);
+      // After an outage, a running list read cannot have the updates of the outage. Read the list again after it.
+      const force = this.fullRefresh || this.missedUpdates;
+      this.missedUpdates = false;
+      this.syncInBackground(force);
     });
     this.socket.on('disconnect', () => {
       markRecovery('transport-disconnected');
       // The socket can miss a delete-session update while it is down. The reconnect reads only the changed sessions,
       // and a complete read in the background finds a deleted session.
       this.reconcileDue = true;
+      this.missedUpdates = true;
+      this.disconnects++;
       this.patch({ connection: 'disconnected' });
     });
     this.socket.on('connect_error', () =>
@@ -882,6 +891,7 @@ export class HappyClient implements DemoAdapter {
   }
   private async refreshRecords(full: boolean) {
     const presenceRevision = this.presenceRevision;
+    const startedAt = Date.now(), disconnects = this.disconnects;
     const machineRows = this.request('/v1/machines');
     // The first page waits for this read and reports its failure.
     machineRows.catch(() => {});
@@ -927,8 +937,9 @@ export class HappyClient implements DemoAdapter {
     if (failure && firstRead && (!readable || (sessionRows && !readableSessions))) throw failure;
     this.serverRead = true;
     this.sessionsChangedAt = changedAt;
-    if (full) {
-      this.fullReadAt = Date.now();
+    if (full) this.fullReadAt = startedAt;
+    // A disconnect during this read can hide a delete after its rows arrived. Then the next complete read stays due.
+    if (full && this.disconnects === disconnects) {
       this.reconcileDue = false;
       window.clearTimeout(this.fullReadTimer);
       this.fullReadTimer = undefined;
@@ -1119,6 +1130,11 @@ export class HappyClient implements DemoAdapter {
       const unresolved = [...rows.values()].some(row => {
         const raw=record(row.raw), content=record(raw.content), envelope=raw.role==='session'?(content.type==='session'?record(content.data):content):content.type==='session'?record(content.data):{};
         return typeof envelope.subagent==='string' && !marks.has(envelope.subagent);
+      }) || [...rows.values()].some((row) => {
+        // An accepted receipt is a user turn only when its message is one. A hidden recap request is not,
+        // so read older pages until the scan has the message of each accepted receipt.
+        const receipt = messageReceipt(row.raw);
+        return !!receipt && receipt.reason === undefined && !sent(receipt.ref);
       });
       if (!hasMore || (!unresolved && (reachedBoundary || (foundUser && (foundAssistant || !needAssistant))))) break;
       if (next >= cursor) throw new Error('The session activity cursor did not advance.');
