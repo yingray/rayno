@@ -964,6 +964,7 @@ export class HappyClient implements DemoAdapter {
           this.messages.delete(id);
           this.subagentBounds.delete(id);
           this.subagentReads.delete(id);
+          this.forgetScanRetry(id);
         }
     readable += machines!.readable;
     failure ??= machines!.failure;
@@ -1166,9 +1167,18 @@ export class HappyClient implements DemoAdapter {
     this.scanFailures.set(id, failures);
     this.scanRetryTimers.set(id, window.setTimeout(() => {
       this.scanRetryTimers.delete(id);
-      if (this.disposed || this.snapshot.offline || !this.sessions.has(id) || !watched() || !this.attentionPending(id)) return;
+      if (this.disposed || this.snapshot.offline || !this.sessions.has(id) || !watched() || !this.attentionPending(id)) {
+        this.scanFailures.delete(id);
+        return;
+      }
       void this.scanInBackground(id);
     }, Math.min(SYNC_RETRY_MAX, SYNC_RETRY_MIN * 2 ** (failures - 1))));
+  }
+  // A removed session keeps no retry state.
+  private forgetScanRetry(id: string) {
+    window.clearTimeout(this.scanRetryTimers.get(id));
+    this.scanRetryTimers.delete(id);
+    this.scanFailures.delete(id);
   }
   // The list read skips the scan of an older session. The open of its chat scans the new rows.
   private async scanOnOpen(id: string) {
@@ -1443,6 +1453,7 @@ export class HappyClient implements DemoAdapter {
       this.messages.delete(body.sid);
       this.subagentBounds.delete(body.sid);
       this.subagentReads.delete(body.sid);
+      this.forgetScanRetry(body.sid);
       if (this.sentTimes.has(body.sid)) this.saveSentTime(body.sid);
       this.publish();
       return;
@@ -1814,6 +1825,7 @@ export class HappyClient implements DemoAdapter {
     this.messages.delete(id);
     this.subagentBounds.delete(id);
     this.subagentReads.delete(id);
+    this.forgetScanRetry(id);
     this.saveSentTime(id);
     this.publish();
   }

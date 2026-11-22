@@ -1123,6 +1123,31 @@ describe('Happy client protocol', () => {
         vi.useRealTimers();
       }
     });
+    it.each([['the session is deleted', true], ['its row hides', false]])(
+      'should keep no retry state for a failed scan when %s', async (_name, deleted) => {
+        // Arrange
+        await start();
+        fetchMock.mockImplementation(async (url: string) => url.includes('/messages?') ? response({ error: 'down' }, 503) : page(url));
+        const retries = () => [(client as any).scanRetryTimers.size, (client as any).scanFailures.size];
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+        try {
+          client.setSessionShown('session', true);
+          await vi.waitFor(() => expect(retries()).toEqual([1, 1]), { interval: 1 });
+          // Act
+          if (deleted) {
+            socket.handlers.get('update')?.({ body: { t: 'delete-session', sid: 'session' } });
+            await vi.waitFor(() => expect(client.getSnapshot().sessions).toHaveLength(0), { interval: 1 });
+          } else {
+            client.setSessionShown('session', false);
+            await vi.advanceTimersByTimeAsync(1000);
+          }
+          // Assert
+          expect(retries()).toEqual([0, 0]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     it('should scan an older session again when a previous build saved a baseline marker for it', async () => {
       // Arrange
       client.writeLocal('attentionInitialized', 'true');
