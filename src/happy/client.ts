@@ -238,8 +238,9 @@ export class HappyClient implements DemoAdapter {
   private fullReadAt = 0;
   private reconcileDue = false;
   private fullReadTimer: number | undefined;
-  // The number of socket disconnects. A complete read that a disconnect interrupts does not end `reconcileDue`.
-  private disconnects = 0;
+  // The number of socket connects and disconnects. A complete read ends `reconcileDue` only when the connection
+  // did not change during the read.
+  private connectionChanges = 0;
   // True from a socket disconnect until the next connect. A list read that started before the outage misses its updates.
   private missedUpdates = false;
   private presenceRevision = 0;
@@ -491,9 +492,11 @@ export class HappyClient implements DemoAdapter {
       const baseline = !this.attentionInitialized && Number.isSafeInteger(head) && head >= 0 ? head : 0;
       state = restoreClassifiedAttention(saved, baseline);
       // A new device marks the messages of an older session as read and seen, so the session needs no scan.
-      // Its next message, or an open of its chat, finds pending options again.
-      if (!saved && !this.attentionInitialized && this.sessions.has(id) && !this.recentSession(id))
+      // Its next message scans the new rows. An open of its chat scans from the newest row and finds pending options.
+      if (!saved && !this.attentionInitialized && this.sessions.has(id) && !this.recentSession(id)) {
         state = { ...state, inspectedSeq: baseline };
+        try { this.writeLocal('attentionBaseline.' + id, String(baseline)); } catch { /* Opening the chat does not scan it. */ }
+      }
       this.attention.set(id, state);
       this.saveAttention(id);
     }
@@ -636,6 +639,7 @@ export class HappyClient implements DemoAdapter {
       const force = this.fullRefresh || this.missedUpdates;
       // A complete read during the outage does not cover a delete after it. Keep the next complete read due.
       if (this.missedUpdates) this.reconcileDue = true;
+      this.connectionChanges++;
       this.missedUpdates = false;
       this.syncInBackground(force);
     });
@@ -645,7 +649,7 @@ export class HappyClient implements DemoAdapter {
       // and a complete read in the background finds a deleted session.
       this.reconcileDue = true;
       this.missedUpdates = true;
-      this.disconnects++;
+      this.connectionChanges++;
       this.patch({ connection: 'disconnected' });
     });
     this.socket.on('connect_error', () =>
@@ -906,7 +910,7 @@ export class HappyClient implements DemoAdapter {
   }
   private async refreshRecords(full: boolean) {
     const presenceRevision = this.presenceRevision;
-    const startedAt = Date.now(), disconnects = this.disconnects;
+    const startedAt = Date.now(), connectionChanges = this.connectionChanges;
     const machineRows = this.request('/v1/machines');
     // The first page waits for this read and reports its failure.
     machineRows.catch(() => {});
@@ -953,8 +957,8 @@ export class HappyClient implements DemoAdapter {
     this.serverRead = true;
     this.sessionsChangedAt = changedAt;
     if (full) this.fullReadAt = startedAt;
-    // A disconnect during this read can hide a delete after its rows arrived. Then the next complete read stays due.
-    if (full && this.disconnects === disconnects) {
+    // A connection change during this read can hide a delete after its rows arrived. Then the next complete read stays due.
+    if (full && this.connectionChanges === connectionChanges) {
       this.reconcileDue = false;
       window.clearTimeout(this.fullReadTimer);
       this.fullReadTimer = undefined;
@@ -1095,10 +1099,22 @@ export class HappyClient implements DemoAdapter {
     this.attentionRequests.set(id, request);
     return request;
   }
-  private async fetchAttention(id: string) {
+  // The new-device baseline of an older session has no scan below it. The first open of its chat scans without a
+  // boundary, so options that wait for a reply show again. The read position does not change.
+  private async scanBaseline(id: string) {
+    const key = 'attentionBaseline.' + id;
+    if (!this.readLocal(key)) return;
+    await this.attentionRequests.get(id)?.catch(() => {});
+    if (this.disposed || !this.sessions.has(id) || this.attentionRequests.has(id)) return;
+    const request = this.fetchAttention(id, true).finally(() => this.attentionRequests.delete(id));
+    this.attentionRequests.set(id, request);
+    await request;
+    try { this.storage.removeItem(this.storageKey + key); } catch { /* The next open scans again. */ }
+  }
+  private async fetchAttention(id: string, fromNewest = false) {
     const source = this.getSession(id);
     const previous = this.sessionAttention(id);
-    const boundary = previous.inspectedSeq;
+    const boundary = fromNewest ? -1 : previous.inspectedSeq;
     let head = source.wire.seq || 0;
     const needAssistant = head > previous.readSeq;
     const receipts = sendsMessageReceipts(source.metadata);
@@ -1454,6 +1470,7 @@ export class HappyClient implements DemoAdapter {
   watchSession(id: string) {
     this.activeSessions.add(id);
     void this.loadHistory(id).catch(() => {});
+    void this.scanBaseline(id).catch(() => { /* The next open tries again. */ });
     return () => {
       this.activeSessions.delete(id);
     };
