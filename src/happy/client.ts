@@ -1004,8 +1004,10 @@ export class HappyClient implements DemoAdapter {
     if (this.attentionSlots < ATTENTION_SCANS) this.attentionSlots++;
     else await new Promise<void>((resolve) => this.attentionWaiting.push(resolve));
     try {
-      // An earlier scan or a socket update can read the session while this one waits.
-      if (!this.disposed && this.sessions.has(id) && this.attentionPending(id)) await this.inspectAttention(id);
+      // An earlier scan or a socket update can read the session while this one waits. A scan that this call shares
+      // can start before the read that raised the seq. Then it ends below the new head, so scan once more.
+      for (let pass = 0; pass < 2 && !this.disposed && this.sessions.has(id) && this.attentionPending(id); pass++)
+        await this.inspectAttention(id);
     } catch {
       // Keep the last attention state; a background scan is not a workspace connection failure.
     } finally {
@@ -1099,11 +1101,16 @@ export class HappyClient implements DemoAdapter {
     this.attentionRequests.set(id, request);
     return request;
   }
-  // The new-device baseline of an older session has no scan below it. The first open of its chat scans without a
-  // boundary, so options that wait for a reply show again. The read position does not change.
-  private async scanBaseline(id: string) {
+  // The list read skips the scan of an older session. The open of its chat scans the new rows. A new-device baseline
+  // has no scan below it, so the first open scans without a boundary, and options that wait for a reply show again.
+  // The read position does not change.
+  private async scanOnOpen(id: string) {
     const key = 'attentionBaseline.' + id;
-    if (!this.readLocal(key)) return;
+    if (!this.readLocal(key)) {
+      // Before the first list read, that read scans the open chat.
+      if (this.serverRead && this.sessions.has(id) && this.attentionPending(id)) await this.scanInBackground(id);
+      return;
+    }
     await this.attentionRequests.get(id)?.catch(() => {});
     if (this.disposed || !this.sessions.has(id) || this.attentionRequests.has(id)) return;
     const request = this.fetchAttention(id, true).finally(() => this.attentionRequests.delete(id));
@@ -1449,13 +1456,22 @@ export class HappyClient implements DemoAdapter {
     // A list read can replace the record during the decryption. Raise the seq of the record that is there now.
     const latest = this.sessions.get(id);
     if (!latest) return;
+    let deferred = false;
     for (const row of added) {
       latest.wire.seq = Math.max(latest.wire.seq || 0, row.seq);
+      // An accepted receipt is a user turn only when its message is one, and the counters only go up. Without the
+      // message here, leave the receipt to the attention scan, which reads older pages until it finds the message.
+      const receipt = messageReceipt(row.raw);
+      if (receipt && receipt.reason === undefined && !messages.has(receipt.ref)) {
+        deferred = true;
+        continue;
+      }
       this.attention.set(id, receiveAttention(this.sessionAttention(id), row, marks, sendsMessageReceipts(latest.metadata),
         (ref) => messages.get(ref)));
     }
     this.saveAttention(id);
     this.scheduleCache(id);
+    if (deferred && this.attentionPending(id)) this.scheduleAttention(id);
   }
   // The history cursor is the highest seq up to which this client has every message.
   // A realtime message right after it moves it on. A message after a gap reads the gap now for an open chat,
@@ -1470,7 +1486,7 @@ export class HappyClient implements DemoAdapter {
   watchSession(id: string) {
     this.activeSessions.add(id);
     void this.loadHistory(id).catch(() => {});
-    void this.scanBaseline(id).catch(() => { /* The next open tries again. */ });
+    void this.scanOnOpen(id).catch(() => { /* The next open tries again. */ });
     return () => {
       this.activeSessions.delete(id);
     };
