@@ -1148,6 +1148,33 @@ describe('Happy client protocol', () => {
           vi.useRealTimers();
         }
       });
+    it('should keep no retry state when a retry fails after its row hides', async () => {
+      // Arrange
+      await start();
+      let fail: () => void = () => {};
+      let scans = 0;
+      fetchMock.mockImplementation(async (url: string) => {
+        if (!url.includes('/messages?')) return page(url);
+        if (++scans === 2) await new Promise<void>((resolve) => { fail = resolve; });
+        return response({ error: 'down' }, 503);
+      });
+      const retries = () => [(client as any).scanRetryTimers.size, (client as any).scanFailures.size];
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+      try {
+        client.setSessionShown('session', true);
+        await vi.waitFor(() => expect(retries()).toEqual([1, 1]), { interval: 1 });
+        await vi.advanceTimersByTimeAsync(1000);
+        await vi.waitFor(() => expect(scans).toBe(2), { interval: 1 });
+        client.setSessionShown('session', false);
+        // Act
+        fail();
+        // Assert
+        await vi.waitFor(() => expect(retries()).toEqual([0, 0]), { interval: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
     it('should scan an older session again when a previous build saved a baseline marker for it', async () => {
       // Arrange
       client.writeLocal('attentionInitialized', 'true');

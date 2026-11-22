@@ -1158,7 +1158,11 @@ export class HappyClient implements DemoAdapter {
   // Other sessions wait for the next list read. Offline, the list read after the reconnect scans the session.
   private retryScan(id: string) {
     const watched = () => this.shownSessions.has(id) || this.activeSessions.has(id);
-    if (this.disposed || this.scanRetryTimers.has(id) || !watched()) return;
+    if (this.disposed || this.scanRetryTimers.has(id)) return;
+    if (!watched()) {
+      this.scanFailures.delete(id);
+      return;
+    }
     const failures = (this.scanFailures.get(id) || 0) + 1;
     if (failures > SCAN_RETRIES) {
       this.scanFailures.delete(id);
