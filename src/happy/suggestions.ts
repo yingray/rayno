@@ -37,6 +37,8 @@ function activeWordEnd(content: string, cursor: number, start: number) {
 
 export function findActiveWord(content: string, selection: Selection, prefixes = suggestionPrefixes): ActiveWord | undefined {
   if (selection.start !== selection.end || selection.start === 0) return undefined;
+  // Skip the character-by-character scan and substring for drafts without a trigger before the caret.
+  if (!prefixes.some(prefix => prefix.length === 1 && content.lastIndexOf(prefix, selection.start - 1) >= 0)) return undefined;
   const offset = activeWordStart(content, selection, prefixes);
   const activeWord = content.substring(offset, selection.end);
   if (!activeWord || activeWord.endsWith(' ') || !prefixes.includes(activeWord.charAt(0))) return undefined;

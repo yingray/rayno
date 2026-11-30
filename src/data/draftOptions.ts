@@ -1,10 +1,13 @@
 export type DraftOption = { key: string; messageId: string; text: string; start: number; end: number; addedBreak: boolean };
 
 // Keep only spans that a draft edit leaves intact. Edited option text becomes ordinary draft text.
-export function reconcileDraftOptions(previous: string, next: string, options: readonly DraftOption[]): DraftOption[] {
-  if (previous === next) return [...options];
+export function reconcileDraftOptions(previous: string, next: string, options: readonly DraftOption[]): readonly DraftOption[] {
+  if (previous === next || !options.length) return options;
   let start = 0, oldEnd = previous.length, newEnd = next.length;
-  while (start < oldEnd && start < newEnd && previous[start] === next[start]) start++;
+  const lastOptionEnd = options[options.length - 1].end;
+  while (start < lastOptionEnd && start < newEnd && previous[start] === next[start]) start++;
+  // Spans are ordered by position. If their shared prefix is intact, later edits cannot move them.
+  if (start === lastOptionEnd) return options;
   while (oldEnd > start && newEnd > start && previous[oldEnd - 1] === next[newEnd - 1]) { oldEnd--; newEnd--; }
   return options.flatMap(option => {
     if (option.end <= start) return [option];

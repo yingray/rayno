@@ -68,10 +68,10 @@ export function useDraft(sessionId: string) {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-export function useDraftOptions(sessionId: string) {
+export function useDraftOptionKeys(sessionId: string) {
   const ui = useDemo(store => store.ui);
-  const subscribe = useCallback((listener: () => void) => ui.subscribeDraft(sessionId, listener), [ui, sessionId]);
-  const getSnapshot = useCallback(() => ui.getDraftOptions(sessionId), [ui, sessionId]);
+  const subscribe = useCallback((listener: () => void) => ui.subscribeDraftOptions(sessionId, listener), [ui, sessionId]);
+  const getSnapshot = useCallback(() => ui.getDraftOptionKeys(sessionId), [ui, sessionId]);
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 

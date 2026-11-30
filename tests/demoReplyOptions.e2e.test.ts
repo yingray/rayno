@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { ReplyOptionsDemoPage } from './pages/ReplyOptionsDemoPage';
+import { ComposerSuggestionsPage } from './pages/ComposerSuggestionsPage';
 
 for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [390, 360], [844, 390]]) {
   test(`reply options demo should let users select, deselect, edit, and manually send at ${width}x${height}`, async ({ page }, info) => {
@@ -7,7 +8,7 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [
     await page.setViewportSize({ width, height });
     const demo = new ReplyOptionsDemoPage(page), touch = !!info.project.use.hasTouch;
     await demo.open();
-    await demo.input().fill('My note');
+    await demo.input().pressSequentially('My note');
     // Act / Assert
     await demo.expectReplyTargetsReachable();
     await demo.toggle('Check the mobile layout', touch);
@@ -18,10 +19,13 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [
     await demo.expectDraft('My note\nAdd a regression test');
     await expect(demo.option('Check the mobile layout')).toHaveAttribute('aria-pressed', 'false');
     await expect(demo.option('Add a regression test')).toHaveAttribute('aria-pressed', 'true');
+    await demo.input().pressSequentially(' please');
+    await demo.expectDraft('My note\nAdd a regression test please');
+    await expect(demo.option('Add a regression test')).toHaveAttribute('aria-pressed', 'true');
     if (touch) {
       await demo.input().press('Enter');
       await demo.input().pressSequentially('One more line');
-      await demo.expectDraft('My note\nAdd a regression test\nOne more line');
+      await demo.expectDraft('My note\nAdd a regression test please\nOne more line');
       await demo.expectUserMessages(0);
     }
     await demo.sendDraft();
@@ -33,6 +37,12 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [
     await demo.toggle('Review the copy', touch);
     await demo.expectDraft('');
     await demo.expectUserMessages(1);
+    await demo.input().pressSequentially('/');
+    const suggestions = new ComposerSuggestionsPage(page);
+    await suggestions.expectSelected('Command', '/compact');
+    const command = suggestions.option('Command', '/compact');
+    await (touch ? command.tap() : command.click());
+    await demo.expectDraft('/compact ');
     await demo.expectNoPageOverflow();
     if (width === 390 && height === 844) await demo.capture(`${info.project.name}-reply-options-demo`);
   });

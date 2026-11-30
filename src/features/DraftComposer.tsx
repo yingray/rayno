@@ -71,8 +71,8 @@ export const DraftComposer = memo(function DraftComposer({
   }, [value, input]);
 
   function readCaret(element: HTMLTextAreaElement) {
-    setCaret((previous) => previous?.start === element.selectionStart && previous.end === element.selectionEnd
-      ? previous : { start: element.selectionStart, end: element.selectionEnd });
+    const start = element.selectionStart, end = element.selectionEnd;
+    setCaret((previous) => previous?.start === start && previous.end === end ? previous : { start, end });
   }
   function pick(index: number) {
     const item = found.items[index];

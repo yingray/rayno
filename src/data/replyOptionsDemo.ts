@@ -12,7 +12,7 @@ export function createReplyOptionsDemo(now = Date.now()): Session {
     messages: [{ id: 'reply-options-demo-intro', role: 'assistant', sentAt: now, content: [
       '### Try multiple reply options',
       'Select two or more options below. Each choice adds a line to the message field. Select a choice again to remove its line.',
-      'You can add your own text before or after the choices. A choice never sends a message. Use the send button when your draft is ready.',
+      'Type a short note first, select a choice, then keep typing after it. The choice stays selected while you edit around it. Edit the choice text itself to turn it into an ordinary draft. Start a new line with / to try command suggestions, or use the send button when your draft is ready.',
       'On a phone, Enter adds a new line. Your message stays in this browser. The simulated reply offers the choices again so you can repeat the demo.',
       replyOptionsDemoChoices,
     ].join('\n\n') }],

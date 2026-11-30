@@ -103,8 +103,9 @@ export function DemoProvider({
     try {
       const restored = restoreState(localStorage.getItem(STORAGE_KEY), fallback);
       const copyRequestDemo = createCopyRequestDemo();
+      const replyOptionsDemo = createReplyOptionsDemo();
       // Update only the built-in instructions. Keep saved messages and account choices.
-      for (const example of [...createComposerDemo(), copyRequestDemo]) {
+      for (const example of [...createComposerDemo(), copyRequestDemo, replyOptionsDemo]) {
         const saved = restored.sessions.find(session => session.id === example.id);
         if (!saved) continue;
         saved.messages = saved.messages.map(message => {
@@ -139,10 +140,8 @@ export function DemoProvider({
         restored.sessions = [...restored.sessions, createVisualizationDemo()];
       if (!restored.sessions.some(session => session.id === copyRequestDemoId))
         restored.sessions = [...restored.sessions, copyRequestDemo];
-      if (window.location.pathname === `/session/${replyOptionsDemoId}`
-        && !restored.sessions.some(session => session.id === replyOptionsDemoId)) {
-        return { ...restored, sessions: [...restored.sessions, createReplyOptionsDemo()] };
-      }
+      if (!restored.sessions.some(session => session.id === replyOptionsDemoId))
+        restored.sessions = [...restored.sessions, replyOptionsDemo];
       if (window.location.pathname === `/session/${invocationDemoId}`
         && !restored.sessions.some(session => session.id === invocationDemoId)) {
         return { ...restored, sessions: [...restored.sessions, createInvocationDemo()] };

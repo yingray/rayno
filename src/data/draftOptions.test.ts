@@ -75,4 +75,49 @@ describe('option drafts', () => {
     ui.dispatch({ type: 'draft', id: session, value: '' });
     expect(ui.getDraftOptions(session)).toEqual([]);
   });
+
+  it('should notify option listeners only when typing changes the selected keys', () => {
+    // Arrange
+    const ui = createUIState(createInitialState(0));
+    const options = vi.fn();
+    ui.subscribeDraftOptions(session, options);
+    ui.dispatch({ type: 'draft', id: session, value: 'Note' });
+    expect(options).not.toHaveBeenCalled();
+    ui.dispatch(pick('A', 'Choice A'));
+    expect(options).toHaveBeenCalledTimes(1);
+    const selected = ui.getDraftOptionKeys(session);
+    options.mockClear();
+    // Act
+    ui.dispatch({ type: 'draft', id: session, value: 'New note\nChoice A' });
+    ui.dispatch({ type: 'draft', id: session, value: 'New note\nChoice A\nMore text' });
+    // Assert
+    expect(options).not.toHaveBeenCalled();
+    expect(ui.getDraftOptionKeys(session)).toBe(selected);
+    expect(ui.getDraftOptions(session)[0].start).toBe('New note\n'.length);
+    // Act
+    ui.dispatch({ type: 'draft', id: session, value: 'New note\nEdited A\nMore text' });
+    const cleared = ui.getDraftOptionKeys(session);
+    ui.dispatch({ type: 'draft', id: session, value: 'New note\nEdited A\nMore text again' });
+    // Assert
+    expect(options).toHaveBeenCalledTimes(1);
+    expect(cleared.size).toBe(0);
+    expect(ui.getDraftOptionKeys(session)).toBe(cleared);
+  });
+
+  it.each(['send', 'delete', 'reset'] as const)('should clear and notify selected keys on %s', (type) => {
+    // Arrange
+    const initial = createInitialState(0);
+    const ui = createUIState(initial);
+    ui.dispatch(pick('A'));
+    const changed = vi.fn(() => [...ui.getDraftOptionKeys(session)]);
+    ui.subscribeDraftOptions(session, changed);
+    // Act
+    if (type === 'send') ui.dispatch({ type, id: session, now: 1, message: { id: 'sent', role: 'user', content: 'A' } });
+    else if (type === 'delete') ui.dispatch({ type, id: session });
+    else ui.dispatch({ type, state: initial });
+    // Assert
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed.mock.results[0].value).toEqual([]);
+    expect(ui.getDraftOptions(session)).toEqual([]);
+  });
 });

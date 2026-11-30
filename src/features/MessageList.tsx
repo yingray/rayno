@@ -2,7 +2,7 @@ import { LanguageContext, useText } from "../i18n";
 import { Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Button, copyText, Icon } from '../components/ui';
-import { useDemo, useDraftOptions } from '../data/store';
+import { useDemo, useDraftOptionKeys } from '../data/store';
 import { formatToolValue, groupChatActivity, toolCount, type ChatBlock, type ToolActivityBlock } from '../data/chatBlocks';
 import { partsForMessage } from '../data/messageOptions';
 import { commandInvocation, skillInvocation } from '../data/invocations';
@@ -228,11 +228,11 @@ function ReplyOptions({ sessionId, messageId, partIndex, items, disabled, onOpti
   onOption: (messageId: string, key: string, text: string) => void;
 }) {
   const t = useText();
-  const selected = useDraftOptions(sessionId);
+  const selected = useDraftOptionKeys(sessionId);
   return <div className={styles.replyOptions} role="group" aria-label={t("Reply options")} data-reply-options>
     {items.map((item, index) => {
       const key = JSON.stringify([messageId, partIndex, index]);
-      const pressed = selected.some(option => option.key === key);
+      const pressed = selected.has(key);
       return <Button key={key} disabled={disabled} aria-pressed={pressed}
         onClick={() => onOption(messageId, key, item)} icon={pressed ? "checkmarkCircle" : "ellipseOutline"}>
         {item}
