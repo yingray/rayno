@@ -6,6 +6,7 @@ import { useDemo } from '../data/store';
 import type { Machine } from '../data/types';
 import styles from './monitor.module.css';
 import { MachineManagement } from './MachineManagement';
+import { formatBytes, getDiskFreePercent, isDiskLow } from '../happy/machineHealth';
 
 function ComputerCard({
   machine,
@@ -29,6 +30,8 @@ function ComputerCard({
     machine.battery < 20 &&
     machine.charging === false;
   const critical = low && machine.battery !== null && machine.battery < 10;
+  const disk = machine.disk ?? null;
+  const diskLow = isDiskLow(disk);
   return (
     <article
       className={`${styles.computerCard} ${primary ? styles.primaryComputer : ''} ${!machine.online ? styles.offlineCard : ''}`}
@@ -112,6 +115,29 @@ function ComputerCard({
                     : t("Computer unavailable")}
               </small>
             </div>
+            <div
+              role="meter"
+              aria-label={t("Storage")}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={disk ? 100 - (getDiskFreePercent(disk) ?? 0) : undefined}
+              aria-valuetext={disk ? t("{free} free of {total}", { free: formatBytes(disk.freeBytes), total: formatBytes(disk.totalBytes) }) : t("Not reported")}
+            >
+              <Icon name="serverOutline" size={18} />
+              <span>{t("Storage")}</span>
+              <strong style={{ color: diskLow ? 'var(--orange)' : undefined }}>
+                {disk ? formatBytes(disk.freeBytes) : '—'}
+              </strong>
+              <small>
+                {disk
+                  ? diskLow
+                    ? t("Low space · {percent}% free of {total}", { percent: String(getDiskFreePercent(disk)), total: formatBytes(disk.totalBytes) })
+                    : t("Free of {total}", { total: formatBytes(disk.totalBytes) })
+                  : mode === 'live'
+                    ? t("Refresh to read")
+                    : t("Not reported")}
+              </small>
+            </div>
             <button
               disabled={!machine.online || !connected || latencyLoading}
               aria-label={`Refresh latency for ${machine.name}`}
@@ -163,7 +189,9 @@ export function Monitor() {
             ? { ...machine, online: false }
             : scenario === 'critical' && machine.id === 'mini'
               ? { ...machine, battery: 6 }
-              : machine,
+              : scenario === 'lowdisk' && machine.id === 'mbp'
+                ? { ...machine, disk: { totalBytes: 994 * 1024 ** 3, freeBytes: 38 * 1024 ** 3 } }
+                : machine,
         );
   const online = list.some((machine) => machine.online) && (mode === 'demo' || connection === 'connected');
   async function refresh() {
@@ -224,6 +252,7 @@ export function Monitor() {
               <option value="stale">{t("Stale data")}</option>
               <option value="hot">{t("Over pace")}</option>
               <option value="critical">{t("Critical battery")}</option>
+              <option value="lowdisk">{t("Low disk space")}</option>
               <option value="reading">{t("Reading status")}</option>
               <option value="error">{t("Read error")}</option>
               <option value="offline">{t("All offline")}</option>

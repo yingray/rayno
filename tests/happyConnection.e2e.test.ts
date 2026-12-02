@@ -124,6 +124,8 @@ test('connected actions should use real permissions, files, usage, and independe
   await expect(page.getByRole('heading', { name: 'Real computer', exact: true })).toBeVisible();
   await expect(page.getByText('77%', { exact: true })).toBeVisible();
   await expect(page.getByText('25%', { exact: true })).toBeVisible();
+  await expect(page.getByRole('meter', { name: 'Storage' })).toContainText('250 GB');
+  await expect(page.getByRole('meter', { name: 'Storage' })).toContainText('Free of 1000 GB');
   await expect(page.getByLabel('Monitor preview state')).toHaveCount(0);
   expect(server.permissionReplies).toBe(1);
   await workspace.signOut();

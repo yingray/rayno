@@ -280,6 +280,20 @@ export function getLowBatteryLevel(
   return null;
 }
 
+/** Below this percent of free disk space, the app warns. */
+export const LOW_DISK_FREE_PERCENT = 10;
+
+/** Free space as a whole percent of the volume, or null when the size is unknown. */
+export function getDiskFreePercent(disk: MachineHealth['disk'] | undefined): number | null {
+  if (!disk || disk.totalBytes <= 0) return null;
+  return Math.floor((disk.freeBytes * 100) / disk.totalBytes);
+}
+
+export function isDiskLow(disk: MachineHealth['disk'] | undefined): boolean {
+  const percent = getDiskFreePercent(disk);
+  return percent !== null && percent < LOW_DISK_FREE_PERCENT;
+}
+
 export function formatDuration(totalMinutes: number): string {
   const days = Math.floor(totalMinutes / (60 * 24));
   const hours = Math.floor((totalMinutes % (60 * 24)) / 60);

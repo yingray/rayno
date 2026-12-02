@@ -104,6 +104,8 @@ export type Machine = {
   ssid: string;
   ip: string;
   latency: number | null;
+  /** Space on the volume that holds the home folder; null when the read failed. Missing in data saved before this field. */
+  disk?: { totalBytes: number; freeBytes: number } | null;
   capturedAt?: number;
   error?: string;
   homeDir?: string;

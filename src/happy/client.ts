@@ -2591,6 +2591,7 @@ export class HappyClient implements DemoAdapter {
                     : health.network.kind || 'Unknown',
               ssid: health.network.ssid || '',
               ip: health.network.tailscaleIp || health.network.ip || '',
+              disk: health.disk,
               latency,
               capturedAt: Date.now(),
               error: '',

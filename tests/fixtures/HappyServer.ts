@@ -457,7 +457,7 @@ export class HappyServer {
                 : params.command === 'git status --porcelain'
                   ? this.gitStatus
                 : params.command.includes('power_source=')
-                  ? 'os=Darwin\nbattery=77%; charging;\npower_source=AC Power\niface=en0\niface_port=Wi-Fi\nip=192.0.2.1\n'
+                  ? 'os=Darwin\nbattery=77%; charging;\npower_source=AC Power\niface=en0\niface_port=Wi-Fi\nip=192.0.2.1\ndisk=1048576000 262144000\n'
                   : 'M README.md',
               stderr: '',
             };

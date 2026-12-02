@@ -893,5 +893,11 @@
   "Settle: archive this session": "結案：直接封存這個對話",
   "Session archived": "對話已封存",
   "Dismiss archive error": "關閉封存錯誤",
-  "Simulated: Rayno reloads with the new version. Your drafts stay on this device.": "模擬：Rayno 以新版本重新載入，草稿保留在此裝置。"
+  "Simulated: Rayno reloads with the new version. Your drafts stay on this device.": "模擬：Rayno 以新版本重新載入，草稿保留在此裝置。",
+  "Storage": "儲存空間",
+  "{free} free of {total}": "{total} 中剩餘 {free}",
+  "Low space · {percent}% free of {total}": "空間不足 · {total} 中剩餘 {percent}%",
+  "Free of {total}": "可用，共 {total}",
+  "Refresh to read": "重新整理以讀取",
+  "Low disk space": "硬碟空間不足"
 }

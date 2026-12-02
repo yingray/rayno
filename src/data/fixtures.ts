@@ -5,6 +5,8 @@ import type {
   UsageReading,
 } from './types';
 
+const GB = 1024 ** 3;
+
 export const machines: Machine[] = [
   {
     id: 'mbp',
@@ -17,6 +19,7 @@ export const machines: Machine[] = [
     ssid: 'Studio',
     ip: '100.78.24.12',
     latency: 142,
+    disk: { totalBytes: 994 * GB, freeBytes: 412 * GB },
   },
   {
     id: 'mini',
@@ -29,6 +32,7 @@ export const machines: Machine[] = [
     ssid: 'Wired connection',
     ip: '100.96.12.8',
     latency: 38,
+    disk: { totalBytes: 460 * GB, freeBytes: 96 * GB },
   },
   {
     id: 'linux',
@@ -41,6 +45,7 @@ export const machines: Machine[] = [
     ssid: 'Disconnected',
     ip: '100.64.8.22',
     latency: 0,
+    disk: { totalBytes: 512 * GB, freeBytes: 201 * GB },
   },
 ];
 export const usageReadings: UsageReading[] = [
