@@ -10,7 +10,7 @@ const GB = 1024 ** 3;
 export const machines: Machine[] = [
   {
     id: 'mbp',
-    name: 'ray-mbp',
+    name: 'demo-laptop',
     online: true,
     os: 'macOS · Apple M4 Pro',
     battery: 84,

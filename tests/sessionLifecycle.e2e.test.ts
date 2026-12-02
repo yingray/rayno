@@ -68,7 +68,7 @@ test('workspace navigation should preserve preferences and drafts across reloads
   await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeDisabled();
   await page.getByLabel('Monitor preview state').selectOption('error');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { name: 'ray-mbp', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'demo-laptop', exact: true })).toBeVisible();
 });
 
 test('six screens should stay within the viewport at reference sizes and breakpoints', async ({
