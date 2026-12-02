@@ -246,6 +246,50 @@
 .more:focus-visible {
   opacity: 1;
 }
+/* Settle shows with the row actions on hover. It sits to the left of them and covers the status marks. */
+.settle {
+  position: absolute;
+  bottom: 9px;
+  right: 33px;
+  width: 24px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #24242a;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--secondary);
+  opacity: 0;
+  cursor: pointer;
+}
+.settle:hover:not(:disabled) { color: var(--green); border-color: currentColor; }
+.settle:disabled { cursor: default; }
+.rowWrap:hover .settle,
+.settle:focus-visible {
+  opacity: 1;
+}
+.rowWrap:hover .settle:disabled { opacity: 0.45; }
+.rowWrap:has(.settle):hover .indicator,
+.rowWrap:has(.settle:focus-visible) .indicator {
+  opacity: 0;
+}
+.settleError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 18px 10px;
+  padding: 0 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--orange);
+  font-size: 13px;
+  line-height: 18px;
+}
+.settleError > span { flex: 1; min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }
+.settleError > button { min-width: 44px; min-height: 44px; flex: none; }
 .groupLabel {
   margin: 18px 10px 7px;
   display: flex;
@@ -343,6 +387,16 @@
     border-radius: 14px;
   }
   .indicator { right: 48px; }
+  /* A narrow window with a mouse: Settle takes the same 44px size as the row actions. */
+  .settle {
+    width: 44px;
+    height: 44px;
+    bottom: 0;
+    right: 44px;
+    background: transparent;
+    border: 0;
+    border-radius: 14px;
+  }
   .list {
     padding-bottom: var(--mobile-list-reserve);
     gap: 0;
@@ -375,6 +429,11 @@
 @media (hover: none) and (pointer: coarse) {
   .more { width: 44px; height: 44px; bottom: 0; right: 0; opacity: 1; }
   .indicator { right: 48px; }
+}
+
+/* Touch screens have no hover. They archive from the row menu, which a long press also opens. */
+@media (hover: none) {
+  .settle { display: none; }
 }
 
 .loadingDemo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 18px 12px; color: var(--muted); font-size: 12px; }

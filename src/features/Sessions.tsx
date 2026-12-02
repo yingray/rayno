@@ -22,11 +22,19 @@ import { SessionUsage } from './SessionUsage';
 import { SyncStatus } from '../components/SyncStatus';
 import { WorkspaceTag } from '../components/WorkspaceTag';
 import { ChatSessionMenu } from './ChatSessionMenu';
+import { useWorktreeCleanup } from './SessionPrompts';
 import { publishListedOrder, shortcutPrefix, useShortcutHints } from './sessionShortcuts';
+import { archiveAction } from '../data/sideChats';
+import { needsSessionResume } from '../happy/resume';
+import { messageError } from '../happy/errors';
 
-const SessionRow = memo(function SessionRow({ session, selected, pinned, showWorkspace, menuOpen, shortcut, onSelect, onAction }: {
-  session: Session; selected: boolean; pinned: boolean; showWorkspace: boolean; menuOpen: boolean; shortcut?: number;
+// 'hidden' when the session menu has no archive action for this row.
+type Settle = 'ready' | 'disabled' | 'hidden';
+
+const SessionRow = memo(function SessionRow({ session, selected, pinned, showWorkspace, menuOpen, shortcut, settle, onSelect, onAction, onSettle }: {
+  session: Session; selected: boolean; pinned: boolean; showWorkspace: boolean; menuOpen: boolean; shortcut?: number; settle: Settle;
   onSelect: (id: string) => void; onAction: (session: Session, anchor: HTMLElement, expanded?: boolean) => void;
+  onSettle: (session: Session) => void;
 }) {
   const t = useText();
   const longPress = useRef<number | undefined>(undefined);
@@ -98,6 +106,16 @@ const SessionRow = memo(function SessionRow({ session, selected, pinned, showWor
           )}
         </span>
       </button>
+      {settle !== 'hidden' && <button
+        type="button"
+        className={styles.settle}
+        aria-label={t('Settle {title}', { title: titleOf(session) })}
+        title={t('Settle: archive this session')}
+        disabled={settle === 'disabled'}
+        onClick={() => onSettle(session)}
+      >
+        <Icon name="checkmark" size={15} />
+      </button>}
       <button
         className={styles.more}
         aria-label={`Actions for ${titleOf(session)}`}
@@ -113,7 +131,7 @@ const SessionRow = memo(function SessionRow({ session, selected, pinned, showWor
   const { messages: _previousMessages, ...previousSummary } = previous.session;
   const { messages: _nextMessages, ...nextSummary } = next.session;
   return previous.menuOpen === next.menuOpen && previous.shortcut === next.shortcut && previous.selected === next.selected && previous.pinned === next.pinned && previous.showWorkspace === next.showWorkspace && previous.onSelect === next.onSelect
-    && previous.onAction === next.onAction && shallowEqual(previousSummary, nextSummary);
+    && previous.onAction === next.onAction && previous.settle === next.settle && previous.onSettle === next.onSettle && shallowEqual(previousSummary, nextSummary);
 });
 
 export const SessionList = memo(function SessionList({ onSelect, onNew, searchRequested, onSearchHandled, syncActions = true }: {
@@ -122,10 +140,11 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   syncActions?: boolean;
 }) {
   const t = useText();
-  const { allSessions, loading, offline, mode, archived, pinned, dispatch, replayWorkspaceLoading } = useDemo((store) => ({
+  const { allSessions, loading, offline, mode, archived, pinned, dispatch, replayWorkspaceLoading, adapter, notify, workspaceMode, connection } = useDemo((store) => ({
     pinned: store.state.preferences.pinnedSessions,
     allSessions: store.state.sessions, loading: store.workspaceLoading || store.snapshot?.loading, replayWorkspaceLoading: store.replayWorkspaceLoading, offline: store.snapshot?.offline,
     mode: store.state.preferences.sessionListMode || 'flat', archived: store.state.preferences.sessionListArchived ?? false, dispatch: store.dispatch,
+    adapter: store.adapter, notify: store.notify, workspaceMode: store.mode, connection: store.snapshot?.connection,
   }));
   const navigate = useNavigate();
   const location = useLocation();
@@ -239,6 +258,33 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
     navigate(`/session/${id}`);
     onSelect?.();
   }, [navigate, onSelect]);
+  // Settle archives a row in one step, like the Archive session item of the row menu.
+  const cleanup = useWorktreeCleanup();
+  const disconnected = workspaceMode === 'live' && (connection !== 'connected' || !!offline);
+  const [settling, setSettling] = useState<ReadonlySet<string>>(() => new Set());
+  const [settleError, setSettleError] = useState('');
+  const settlingIds = useRef(new Set<string>());
+  const pathname = useRef(location.pathname);
+  useLayoutEffect(() => { pathname.current = location.pathname; }, [location.pathname]);
+  const settleSession = useCallback(async (session: Session) => {
+    if (settlingIds.current.has(session.id)) return;
+    settlingIds.current.add(session.id);
+    setSettling(new Set(settlingIds.current));
+    setSettleError('');
+    try {
+      if (!await cleanup.guard(session.id, () => adapter.archiveSession(session.id))) return;
+      notify('Session archived');
+      if (pathname.current.split('/')[2] === session.id) navigate('/sessions');
+    } catch (error) {
+      setSettleError(messageError(error));
+    } finally {
+      settlingIds.current.delete(session.id);
+      setSettling(new Set(settlingIds.current));
+    }
+  }, [adapter, cleanup.guard, navigate, notify]);
+  const settleState = (session: Session): Settle =>
+    archiveAction(session, workspaceMode === 'live' && needsSessionResume(session)) !== 'Archive session' ? 'hidden'
+      : disconnected || settling.has(session.id) ? 'disabled' : 'ready';
   return (
     <section className={styles.list} aria-label={t("Session list")} ref={list}>
       <div className={styles.surface}>
@@ -288,6 +334,10 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
         <span>{t('Simulated workspace loading')}</span>
         <Button onClick={replayWorkspaceLoading} disabled={loading}>{t('Replay loading')}</Button>
       </div>}
+      {settleError && <div className={styles.settleError} role="alert">
+        <span>{settleError}</span>
+        <Button icon="close" variant="ghost" aria-label={t('Dismiss archive error')} onClick={() => setSettleError('')} />
+      </div>}
       <div className={styles.rows} ref={rows} aria-busy={!!loading && !allSessions.length}>
         {loading && !allSessions.length ? <SessionListSkeleton /> : !sessions.length ? (
           <Empty
@@ -326,7 +376,7 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
                   return (
                     <SessionRow key={session.id} session={session} selected={selected} pinned={pinned.includes(session.id)} showWorkspace={mode === 'flat' || !group}
                       menuOpen={actionSession?.session.id === session.id && actionSession.open} shortcut={shortcut}
-                      onSelect={selectSession} onAction={openActions} />
+                      settle={settleState(session)} onSelect={selectSession} onAction={openActions} onSettle={settleSession} />
                   );
                 })}
             </div>
@@ -346,6 +396,7 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
           onNew?.();
         }}
       />
+      {cleanup.dialog}
       {actionSession && (
         <ChatSessionMenu key={actionSession.key} session={actionSession.session} anchor={actionSession.anchor}
           settings={{ model: actionSession.session.model, effort: actionSession.session.effort }}

@@ -889,5 +889,9 @@
   "Pin session": "釘選對話",
   "Unpin session": "取消釘選",
   "Pinned": "已釘選",
+  "Settle {title}": "結案：{title}",
+  "Settle: archive this session": "結案：直接封存這個對話",
+  "Session archived": "對話已封存",
+  "Dismiss archive error": "關閉封存錯誤",
   "Simulated: Rayno reloads with the new version. Your drafts stay on this device.": "模擬：Rayno 以新版本重新載入，草稿保留在此裝置。"
 }

@@ -57,6 +57,7 @@ export { defaultNewDraft, defaultPreferences } from './defaults';
 import { defaultNewDraft, defaultPreferences } from './defaults';
 import { createQuestionDemo } from './questionDemo';
 import { createImageDemo } from './imageDemo';
+import { createSettleSessionsDemo } from './settleSessionsDemo';
 import { createWorkspaceLoadingDemo } from './workspaceLoadingDemo';
 import { createSyncStatusDemo } from './syncStatusDemo';
 import { createChatScrollDemo } from './chatScrollDemo';
@@ -235,6 +236,7 @@ export function createInitialState(now = Date.now()): DemoState {
   sessions.push(...createComposerDemo(now));
   sessions.push(...createSessionIdsDemo(now));
   sessions.push(createPinSessionsDemo(now));
+  sessions.push(...createSettleSessionsDemo(now));
   sessions.push(...createWorkspaceLayoutDemo(now));
   sessions.push(createMarkdownAppearanceDemo(now));
   sessions.push(createReplyNavigatorDemo(now));
