@@ -32,6 +32,16 @@ export class SessionSettlePage extends SessionPinPage {
     await settle.click();
     await this.expectSettled(title, dialogs);
   }
+  // Hover and select Settle without waiting for the result.
+  async pressSettle(title: string) {
+    const row = await this.revealRow(title);
+    await row.hover();
+    await this.settleButton(title).click();
+  }
+  async keepWorktreeFiles(path: string) {
+    await expect(this.worktreeDialog()).toContainText(path);
+    await this.worktreeDialog().getByRole('button', { name: 'Keep files', exact: true }).click();
+  }
   async settleWithKeyboard(title: string) {
     const row = await this.revealRow(title), settle = this.settleButton(title);
     await this.moveAway();

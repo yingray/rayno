@@ -115,3 +115,43 @@ test('settle - live - should archive through the agent and leave the session on 
   await expect(list.sessionRow('Connected workspace')).toBeVisible();
   await expect(list.settleButton('Connected workspace')).toHaveCount(0);
 });
+
+test('settle - live - should ask about one worktree at a time when two rows settle together', async ({ page }, testInfo) => {
+  test.skip(!!testInfo.project.use.hasTouch, 'Touch screens have no hover.');
+  // Arrange
+  const worktrees = ['/real/project/.dev/worktree/feature-a', '/real/project/.dev/worktree/feature-b'];
+  const server = new HappyServer();
+  server.gitStatus = '';
+  let release = () => {};
+  server.gitStatusReady = new Promise<void>(resolve => { release = resolve; });
+  await server.install(page);
+  await server.updateMetadata({ path: worktrees[0] });
+  const real = server.sessions[0];
+  const metadata = await server.encryption.decrypt<Record<string, unknown>>(real.metadata, server.dataKey);
+  server.sessions.push({ ...real, id: 'second-session', metadata: await server.encryption.encrypt(
+    { ...metadata, path: worktrees[1], summary: { text: 'Second worktree' } }, server.dataKey) });
+  const list = new SessionSettlePage(page, 'live');
+  await list.route('/sessions');
+  const checks = () => server.bashCommands.filter(command => command.command === 'git status --porcelain').length;
+
+  // Act
+  await list.pressSettle('Connected workspace');
+  await list.pressSettle('Second worktree');
+  await expect(list.settleButton('Connected workspace')).toBeDisabled();
+  await expect(list.settleButton('Second worktree')).toBeDisabled();
+  release();
+
+  // Assert
+  await expect(list.worktreeDialog()).toContainText(worktrees[0]);
+  expect(checks()).toBe(1);
+  await list.keepWorktreeFiles(worktrees[0]);
+  await list.keepWorktreeFiles(worktrees[1]);
+  await expect(list.worktreeDialog()).toHaveCount(0);
+  expect(checks()).toBe(2);
+  expect(server.mutations.filter(method => method.endsWith(':killSession'))).toEqual(['real-session:killSession', 'second-session:killSession']);
+  await expect(list.sessionRow('Connected workspace')).toHaveCount(0);
+  await expect(list.sessionRow('Second worktree')).toHaveCount(0);
+  await list.listView(true);
+  await expect(list.sessionRow('Connected workspace')).toBeVisible();
+  await expect(list.sessionRow('Second worktree')).toBeVisible();
+});

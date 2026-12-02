@@ -82,6 +82,8 @@ export class HappyServer {
   worktreeListing = '';
   // `git status --porcelain` output for a worktree check. Other commands keep the dirty default.
   gitStatus = ' M README.md\n';
+  // Holds the answer to each `git status --porcelain` worktree check until it resolves.
+  gitStatusReady: Promise<void> = Promise.resolve();
   gitChangesStatus = '## main\0 M README.md\0';
   gitWorkingNumstat = '1\t1\tREADME.md\0';
   gitStagedNumstat = '';
@@ -367,6 +369,7 @@ export class HappyServer {
           }
           else this.mutations.push(payload.method);
           if (payload.method.endsWith(':bash') && !usageRead) this.bashCommands.push(params);
+          if (payload.method.endsWith(':bash') && params.command === 'git status --porcelain') await this.gitStatusReady;
           let result: unknown = payload.method.endsWith(':abort') ? this.abortReply : {};
           if (payload.method.endsWith(':permission')) {
             // The CLI permission handler returns void, which encrypts as an empty plaintext.

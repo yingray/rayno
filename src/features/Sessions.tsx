@@ -264,23 +264,27 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   const [settling, setSettling] = useState<ReadonlySet<string>>(() => new Set());
   const [settleError, setSettleError] = useState('');
   const settlingIds = useRef(new Set<string>());
+  const settleQueue = useRef<Promise<void>>(Promise.resolve());
   const pathname = useRef(location.pathname);
   useLayoutEffect(() => { pathname.current = location.pathname; }, [location.pathname]);
-  const settleSession = useCallback(async (session: Session) => {
+  const settleSession = useCallback((session: Session) => {
     if (settlingIds.current.has(session.id)) return;
     settlingIds.current.add(session.id);
     setSettling(new Set(settlingIds.current));
     setSettleError('');
-    try {
-      if (!await cleanup.guard(session.id, () => adapter.archiveSession(session.id))) return;
-      notify('Session archived');
-      if (pathname.current.split('/')[2] === session.id) navigate('/sessions');
-    } catch (error) {
-      setSettleError(messageError(error));
-    } finally {
-      settlingIds.current.delete(session.id);
-      setSettling(new Set(settlingIds.current));
-    }
+    // Settle one row at a time. The worktree prompt holds one request, so a second check waits for the first answer.
+    settleQueue.current = settleQueue.current.then(async () => {
+      try {
+        if (!await cleanup.guard(session.id, () => adapter.archiveSession(session.id))) return;
+        notify('Session archived');
+        if (pathname.current.split('/')[2] === session.id) navigate('/sessions');
+      } catch (error) {
+        setSettleError(messageError(error));
+      } finally {
+        settlingIds.current.delete(session.id);
+        setSettling(new Set(settlingIds.current));
+      }
+    });
   }, [adapter, cleanup.guard, navigate, notify]);
   const settleState = (session: Session): Settle =>
     archiveAction(session, workspaceMode === 'live' && needsSessionResume(session)) !== 'Archive session' ? 'hidden'
