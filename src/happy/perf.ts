@@ -12,7 +12,8 @@ export type RecoveryMark =
   | 'list-refreshed'
   | 'active-chat-caught-up'
   | 'first-rpc-ok'
-  | 'resume-stale';
+  | 'resume-stale'
+  | 'probe-failed';
 
 export type StageStats = { count: number; total: number; max: number; mean: number };
 

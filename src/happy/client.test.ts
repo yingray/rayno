@@ -3128,9 +3128,14 @@ describe('Happy client resume', () => {
     listener('document', 'visibilitychange')({ type: 'visibilitychange' });
   };
 
-  it('should replace a frozen chat read and the realtime connection after a long background stay', async () => {
+  // The socket gives no answer to a probe, like a socket that the system closed during a freeze.
+  const silence = () => socket.emitWithAck.mockImplementation((event: string) =>
+    event === 'ping' ? Promise.reject(new Error('operation has timed out')) : undefined);
+
+  it('should replace a frozen chat read and a silent realtime connection after a long background stay', async () => {
     // Arrange: the first forward read never answers, like a request that a frozen PWA left open.
     await start();
+    silence();
     client.watchSession('session');
     await vi.waitFor(() => expect(client.getSnapshot().histories.session?.loaded).toBe(true));
     const original = fetchMock.getMockImplementation()! as (url: string, init?: RequestInit) => Promise<Response>;
@@ -3151,10 +3156,96 @@ describe('Happy client resume', () => {
     show(1000000 + 60000, false);
     // Assert
     await vi.waitFor(() => expect(client.getSnapshot()).toMatchObject({ syncing: false, error: '', syncedAt: 1060000 }));
-    expect(disconnect).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(disconnect).toHaveBeenCalledOnce());
     expect(socket.connected).toBe(true);
     expect(messageReads()).toBeGreaterThan(before);
     expect(client.getSnapshot().histories.session).toMatchObject({ loading: false, loaded: true, error: '' });
+  });
+
+  it('should keep a realtime connection that answers the probe after a long background stay', async () => {
+    // Arrange
+    await start();
+    client.watchSession('session');
+    await vi.waitFor(() => expect(client.getSnapshot().histories.session?.loaded).toBe(true));
+    socket.connected = true;
+    const disconnect = vi.spyOn(socket, 'disconnect');
+    hide(1000000);
+    const before = messageReads();
+    // Act
+    show(1000000 + 60000);
+    // Assert: the probe went out, the socket stayed, and the open chat was read again.
+    await vi.waitFor(() => expect(client.getSnapshot()).toMatchObject({ syncing: false, syncedAt: 1060000 }));
+    expect(socket.emitWithAck).toHaveBeenCalledWith('ping');
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(messageReads()).toBeGreaterThan(before);
+  });
+
+  it('should replace a silent connection after a short background stay when the server answered a probe before', async () => {
+    // Arrange: the first probe gets its answer.
+    await start();
+    socket.connected = true;
+    const disconnect = vi.spyOn(socket, 'disconnect');
+    hide(1000000);
+    show(1005000);
+    await vi.waitFor(() => expect(socket.emitWithAck).toHaveBeenCalledWith('ping'));
+    await Promise.resolve();
+    silence();
+    hide(1006000);
+    // Act
+    show(1011000);
+    // Assert
+    await vi.waitFor(() => expect(disconnect).toHaveBeenCalledOnce());
+    expect(socket.connected).toBe(true);
+  });
+
+  it('should keep the connection after a short background stay when the server never answered a probe', async () => {
+    // Arrange: an older server does not know the ping event.
+    await start();
+    socket.connected = true;
+    silence();
+    const disconnect = vi.spyOn(socket, 'disconnect');
+    hide(1000000);
+    // Act
+    show(1005000);
+    // Assert
+    await vi.waitFor(() => expect(socket.emitWithAck).toHaveBeenCalledWith('ping'));
+    await vi.waitFor(() => expect(client.getSnapshot().syncing).toBe(false));
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('should ignore the answer of a probe when the socket disconnected first', async () => {
+    // Arrange
+    await start();
+    socket.connected = true;
+    let fail: (error: Error) => void = () => {};
+    socket.emitWithAck.mockImplementation((event: string) =>
+      event === 'ping' ? new Promise((_, reject) => { fail = reject; }) : undefined);
+    hide(1000000);
+    show(1000000 + 60000);
+    await vi.waitFor(() => expect(socket.emitWithAck).toHaveBeenCalledWith('ping'));
+    // Act: the transport closes and opens again before the probe ends.
+    socket.handlers.get('disconnect')!();
+    socket.handlers.get('connect')!();
+    const disconnect = vi.spyOn(socket, 'disconnect');
+    fail(new Error('operation has timed out'));
+    // Assert
+    await vi.waitFor(() => expect(client.getSnapshot().syncing).toBe(false));
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('should start a new connection attempt at once when the app returns during a reconnect wait', async () => {
+    // Arrange: the socket waits for its next reconnect attempt, where connect() alone does nothing.
+    await start();
+    socket.connected = false;
+    const disconnect = vi.spyOn(socket, 'disconnect'), connect = vi.spyOn(socket, 'connect');
+    hide(1000000);
+    // Act
+    show(1005000);
+    // Assert
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(connect).toHaveBeenCalledOnce();
+    expect(socket.emitWithAck).not.toHaveBeenCalledWith('ping');
+    await vi.waitFor(() => expect(client.getSnapshot().syncing).toBe(false));
   });
 
   it('should keep an open read and the connection after a short background stay', async () => {
@@ -3177,13 +3268,15 @@ describe('Happy client resume', () => {
     // Arrange
     await start();
     socket.connected = true;
+    silence();
     const disconnect = vi.spyOn(socket, 'disconnect');
     hide(1000000);
     // Act
     show(1100000);
     listener('window', 'focus')({ type: 'focus' });
     // Assert
-    expect(disconnect).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(disconnect).toHaveBeenCalledOnce());
+    expect(socket.emitWithAck.mock.calls.filter(([event]) => event === 'ping')).toHaveLength(1);
   });
 
   it('should show the offline state when the network disappeared while the app was hidden', async () => {
@@ -3257,11 +3350,12 @@ describe('Happy client resume', () => {
     // Arrange
     await start();
     socket.connected = true;
+    silence();
     const disconnect = vi.spyOn(socket, 'disconnect');
     // Act
     listener('window', 'pageshow')({ type: 'pageshow', persisted: true });
     // Assert
-    expect(disconnect).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(disconnect).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(client.getSnapshot().syncing).toBe(false));
   });
 });

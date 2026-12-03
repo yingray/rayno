@@ -225,3 +225,31 @@ test('connected session management should confirm rename, archive, resume guidan
   expect(server.mutations.indexOf('real-session:killSession')).toBeLessThan(server.mutations.indexOf('delete'));
   expect(server.mutations.some((method) => method.endsWith(':spawn-happy-session'))).toBe(false);
 });
+
+test('a resume should keep a connection that answers the probe and replace a silent one', async ({ page }) => {
+  // Arrange
+  const server = new HappyServer();
+  await server.install(page);
+  const workspace = new LiveWorkspacePage(page);
+  await workspace.openSession();
+  await workspace.expectConnected();
+  const connections = server.connections;
+
+  // Act: the app returns from the background, and the server answers the probe.
+  await workspace.setForeground(false, false);
+  await workspace.setForeground(true, true);
+
+  // Assert
+  await expect.poll(() => server.pings).toBe(1);
+  await workspace.expectConnected();
+  expect(server.connections).toBe(connections);
+
+  // Act: the socket stays open but gives no answer.
+  server.silent = true;
+  await workspace.setForeground(false, false);
+  await workspace.setForeground(true, true);
+
+  // Assert: the client opens a new connection after the probe timeout, not after the server heartbeat.
+  await expect.poll(() => server.connections, { timeout: 8000 }).toBe(connections + 1);
+  await workspace.expectConnected();
+});

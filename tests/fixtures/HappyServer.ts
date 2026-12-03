@@ -30,6 +30,11 @@ export class HappyServer {
   socket: WebSocketRoute | null = null;
   requests: { path: string; method: string }[] = [];
   mutations: string[] = [];
+  // The number of realtime connections that the client opened, and of the probes that it sent.
+  connections = 0;
+  pings = 0;
+  // True when the socket gives no answer to a probe, like a socket that the system closed without a close event.
+  silent = false;
   usageReads = 0;
   usageQueries: Json[] = [];
   reportFailure = false;
@@ -322,6 +327,7 @@ export class HappyServer {
     });
     await page.routeWebSocket('wss://api.cluster-fluster.com/**', (socket) => {
       this.socket = socket;
+      this.connections++;
       socket.send(
         '0' +
           JSON.stringify({
@@ -346,6 +352,10 @@ export class HappyServer {
         if (!match) return;
         const [event, payload] = JSON.parse(match[2]);
         if (!match[1]) return;
+        if (event === 'ping') {
+          this.pings++;
+          if (this.silent) return;
+        }
         let answer: Json = {};
         if (event === 'machine-update-metadata') {
           this.machineMetadata=await this.encryption.decrypt<Json>(payload.metadata,null);

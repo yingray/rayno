@@ -98,6 +98,16 @@ const abortError = (signal: AbortSignal, timeout: string) =>
 // The browser can freeze a background PWA and its network requests. After the app is hidden this long,
 // a resume cancels the open reads and opens a new realtime connection, because the old ones may not answer.
 const STALE_AFTER = 30000;
+// On a resume, the client sends a `ping` and waits this long for the answer. A socket that the system closed during
+// a freeze gives no close event, and the server heartbeat finds it only after 60 seconds.
+const PROBE_TIMEOUT = 3000;
+// After a long stay the data on screen is old, so a slow answer starts a new connection as fast as no answer.
+const STALE_PROBE_TIMEOUT = 1500;
+// The first reconnect attempt starts after this delay. Each later attempt doubles it, to RECONNECT_DELAY_MAX.
+const RECONNECT_DELAY = 250;
+const RECONNECT_DELAY_MAX = 5000;
+// A connection attempt that does not open in this time ends, and the next attempt starts.
+const CONNECT_TIMEOUT = 10000;
 // A failed background read tries again with backoff, like the Happy Web sync (utils/time.ts backoff).
 const SYNC_RETRY_MIN = 1000;
 const SYNC_RETRY_MAX = 30000;
@@ -250,6 +260,10 @@ export class HappyClient implements DemoAdapter {
   private connectionChanges = 0;
   // True from a socket disconnect until the next connect. A list read that started before the outage misses its updates.
   private missedUpdates = false;
+  // The number of the newest probe. A probe from before a disconnect or a newer probe does not replace the socket.
+  private probeId = 0;
+  // True after the server answered one probe. A server that does not know `ping` never answers.
+  private pingAnswered = false;
   private presenceRevision = 0;
   private sessionPresence = new Map<string, number>();
   private machinePresence = new Map<string, number>();
@@ -633,6 +647,9 @@ export class HappyClient implements DemoAdapter {
       path: '/v1/updates',
       transports: ['websocket'],
       autoConnect: false,
+      reconnectionDelay: RECONNECT_DELAY,
+      reconnectionDelayMax: RECONNECT_DELAY_MAX,
+      timeout: CONNECT_TIMEOUT,
       auth: (callback) =>
         callback({
           token: this.credentials.token,
@@ -656,6 +673,7 @@ export class HappyClient implements DemoAdapter {
     });
     this.socket.on('disconnect', () => {
       markRecovery('transport-disconnected');
+      this.probeId++;
       // The socket can miss a delete-session update while it is down. The reconnect reads only the changed sessions,
       // and a complete read in the background finds a deleted session.
       this.reconcileDue = true;
@@ -767,13 +785,43 @@ export class HappyClient implements DemoAdapter {
       return;
     }
     if (this.snapshot.offline) return this.goOnline();
-    if (away >= STALE_AFTER) {
+    const stale = away >= STALE_AFTER;
+    if (stale) {
       markRecovery('resume-stale');
       this.cancelReads();
-      if (this.socket?.connected) this.socket.disconnect();
     }
-    if (this.socket && !this.socket.connected) this.socket.connect();
+    if (this.socket?.connected) {
+      // Focus without a hide comes on each window switch. It does not check the connection.
+      if (away) this.probe(stale);
+    } else if (away) this.reopen();
+    else this.socket?.connect();
     this.syncInBackground(this.fullRefresh);
+  }
+  // Close the realtime connection and open a new one. `connect()` alone does nothing while the socket waits for its
+  // next reconnect attempt, so this also skips that wait.
+  private reopen() {
+    this.socket?.disconnect();
+    this.socket?.connect();
+  }
+  // Ask the server for an answer on the open socket. A healthy socket stays, so the app keeps its realtime updates.
+  // A socket without an answer is replaced. After a short stay, an older server that never answered a `ping` keeps
+  // its socket, because no answer does not show a closed socket there.
+  private probe(stale: boolean) {
+    const socket = this.socket;
+    if (!socket?.connected) return;
+    const id = ++this.probeId;
+    const current = () => !this.disposed && !this.snapshot.offline && id === this.probeId && socket.connected;
+    Promise.resolve()
+      .then(() => socket.timeout(stale ? STALE_PROBE_TIMEOUT : PROBE_TIMEOUT).emitWithAck('ping'))
+      .then(
+        () => { this.pingAnswered = true; },
+        () => {
+          if (!current() || !(stale || this.pingAnswered)) return;
+          markRecovery('probe-failed');
+          // The connect handler of the new socket reads the workspace again.
+          this.reopen();
+        },
+      );
   }
   // Cancel the open reads. The shared read promises are cleared, so new reads do not wait for the old ones.
   private cancelReads() {
