@@ -20,6 +20,7 @@ import { createPinSessionsDemo } from './pinSessionsDemo';
 import { createSettleSessionsDemo } from './settleSessionsDemo';
 import { createWorkspaceLayoutDemo } from './workspaceLayoutDemo';
 import { createMarkdownAppearanceDemo, markdownAppearanceDemoId } from './markdownAppearanceDemo';
+import { createLinkBoundaryDemo, linkBoundaryDemoId } from './linkBoundaryDemo';
 import { createReplyNavigatorDemo, replyNavigatorDemoId } from './replyNavigatorDemo';
 import { createWorkspaceLoadingDemo, workspaceLoadingDemoId } from './workspaceLoadingDemo';
 import { createChatScrollDemo, chatScrollDemoId } from './chatScrollDemo';
@@ -120,6 +121,8 @@ export function DemoProvider({
       if (examples.length) restored.sessions = [...restored.sessions, ...examples];
       if (!restored.sessions.some(session => session.id === markdownAppearanceDemoId))
         restored.sessions = [...restored.sessions, createMarkdownAppearanceDemo()];
+      if (!restored.sessions.some(session => session.id === linkBoundaryDemoId))
+        restored.sessions = [...restored.sessions, createLinkBoundaryDemo()];
       if (!restored.sessions.some(session => session.id === gitDiffDemoId))
         restored.sessions = [...restored.sessions, createGitDiffDemo()];
       // Make the new example discoverable on older saved demo accounts, too.

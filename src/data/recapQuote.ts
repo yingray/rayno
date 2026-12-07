@@ -2,6 +2,7 @@ import { fromMarkdown, type Options as ParseOptions } from 'mdast-util-from-mark
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import { collapse, type SyntaxNode } from './messageRecap';
+import { remarkLinkBoundary } from './linkBoundary';
 
 // Target matching for recap points. Keep it out of the message parser: the session client imports that parser,
 // and the GFM syntax must load only with the message list.
@@ -15,7 +16,7 @@ export function normalizeQuote(value: string): string {
 }
 
 // The chat renders replies with these remark plugins. The recap text uses the same syntax.
-export const remarkPlugins = [remarkGfm, remarkCjkFriendly];
+export const remarkPlugins = [remarkGfm, remarkCjkFriendly, remarkLinkBoundary];
 let parseOptions: ParseOptions | undefined;
 // The parser extensions of the remark plugins, so the text of a reply matches the rendered chat.
 function chatParseOptions(): ParseOptions {
