@@ -209,6 +209,16 @@
   box-shadow: 0 30px 100px #000b;
   animation: appear 0.2s ease-out;
 }
+/* Tab from the last control lands here, and the dialog moves focus to its first control. */
+.focusGuard {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 .dialog header {
   display: flex;
   align-items: center;

@@ -9,7 +9,7 @@ import { commandInvocation, skillInvocation } from '../data/invocations';
 import { isRejected, unansweredMessageIds } from '../data/replyTurns';
 import { recapView, type MessageRecap } from '../data/recapView';
 import type { RecapSegment } from '../data/messageRecap';
-import type { BubbleColor, Message, ToolCall, ToolPermission } from '../data/types';
+import type { Attachment, BubbleColor, Message, ToolCall, ToolPermission } from '../data/types';
 import { toolAnswers, toolSections } from '../data/toolResults';
 import { completedForms, completedPermissions, mergedPermission, permissionSummary, toolName, type AnsweredForm, type PermissionSummary } from '../happy/toolDecisions';
 import { permissionLabel } from '../happy/permissionOptions';
@@ -25,7 +25,10 @@ import { findRecapTarget, jumpToRecapTarget } from './recapTargets';
 import {
   hasUserGesture, playRecapSpeech, recapSpeechState, selectRecapPoint, speechSupported, toggleRecapSpeech,
 } from './recapSpeech';
+import { AttachmentFile } from './AttachmentFile';
 import { AttachmentImage } from './AttachmentImage';
+import { attachmentIcon } from '../components/AttachmentThumbnail';
+import { formatBytes, inlineImage } from '../happy/attachments';
 import { TodoList } from './TodoList';
 import { InlineToolQuestion, questionCallIds } from '../happy/Requests';
 import { timeStage } from '../happy/perf';
@@ -46,6 +49,17 @@ function Thinking({ text, memory, stateKey }: { text: string; memory?: Transcrip
   </details>;
 }
 
+// Inline images show as pictures. Other files show as cards that load only on request.
+function MessageAttachments({ sessionId, files }: { sessionId: string; files?: Attachment[] }) {
+  return files?.map((file, index) => file.ref
+    ? inlineImage(file) ? <AttachmentImage key={file.ref} sessionId={sessionId} file={file} />
+      : <AttachmentFile key={file.ref} sessionId={sessionId} file={file} />
+    : <span className={styles.messageAttachment} key={`${file.name}-${index}`}>
+      <Icon name={attachmentIcon(file)} size={15} />
+      <span>{file.name}</span>
+      {file.size > 0 && <small>{formatBytes(file.size)}</small>}
+    </span>);
+}
 function SubagentWork({ items }: { items: Message[] }) {
   const t = useText();
   return <><h4>{t("Subagent")}</h4>
@@ -54,7 +68,7 @@ function SubagentWork({ items }: { items: Message[] }) {
         {child.thinking ? <p className={styles.subagentThinking}>{child.thinking}</p> : null}
         {child.tools?.length ? <span><Icon name="codeSlash" size={13} />{child.tools.join(', ')}</span> : null}
         {child.content.trim() ? <pre>{child.content}</pre> : null}
-        {child.attachments?.map((file, index) => <span key={index}><Icon name="documentTextOutline" size={13} />{file.name}</span>)}
+        {child.attachments?.map((file, index) => <span key={index}><Icon name={attachmentIcon(file)} size={13} />{file.name}</span>)}
       </li>)}
     </ol>
   </>;
@@ -292,12 +306,7 @@ const MessageBlock = memo(function MessageBlock({ sessionId, message, response, 
           {command ? <><span className={styles.invocation} data-invocation="command">
             <Icon name="codeSlash" size={14} /><strong>Command</strong><code>{command.name}</code>
           </span>{command.args && <div>{command.args}</div>}{command.remainder && <div>{command.remainder}</div>}</> : message.content}
-          {message.attachments?.map((file) => (
-            file.ref ? <AttachmentImage key={file.ref} sessionId={sessionId} file={file} /> : <span className={styles.messageAttachment} key={file.name}>
-              <Icon name="documentTextOutline" size={15} />
-              {file.name}
-            </span>
-          ))}
+          <MessageAttachments sessionId={sessionId} files={message.attachments} />
         </div>
         {pendingShown && message.delivery?.status === 'pending' && <p className={styles.sendState}>
           {message.delivery.queued ? t("Sends after this turn") : t("Sending…")}
@@ -314,12 +323,7 @@ const MessageBlock = memo(function MessageBlock({ sessionId, message, response, 
           ) : (
             <RenderedMarkdown key={index} sessionId={sessionId} messageId={message.id} content={part.content} codeFilename={codeFilename} notify={notify} />
           )])}
-          {message.attachments?.map((file) => (
-            file.ref ? <AttachmentImage key={file.ref} sessionId={sessionId} file={file} /> : <span className={styles.messageAttachment} key={file.name}>
-              <Icon name="documentTextOutline" size={15} />
-              {file.name}
-            </span>
-          ))}
+          <MessageAttachments sessionId={sessionId} files={message.attachments} />
           {optionsAt === -1 && card}
         </div>
       )}

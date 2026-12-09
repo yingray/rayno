@@ -77,6 +77,14 @@ import {
   keyOutline,
   pin,
   pinOutline,
+  imageOutline,
+  musicalNotesOutline,
+  filmOutline,
+  gridOutline,
+  easelOutline,
+  documentOutline,
+  downloadOutline,
+  playCircleOutline,
 } from 'ionicons/icons';
 import { useDemo } from '../data/store';
 import type { Agent } from '../data/types';
@@ -156,6 +164,14 @@ const icons = {
   ellipseOutline,
   serverOutline,
   keyOutline,
+  imageOutline,
+  musicalNotesOutline,
+  filmOutline,
+  gridOutline,
+  easelOutline,
+  documentOutline,
+  downloadOutline,
+  playCircleOutline,
 };
 export type IconName = keyof typeof icons;
 export const Icon = memo(function Icon({
@@ -292,6 +308,14 @@ export function Toggle({
   );
 }
 
+const focusableSelector =
+  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"], audio[controls], video[controls]';
+function focusable(root: HTMLElement | null) {
+  return Array.from(root?.querySelectorAll<HTMLElement>(focusableSelector) || []).filter(
+    (element) => !element.hasAttribute('data-focus-guard') && element.getClientRects().length > 0,
+  );
+}
+
 export function Dialog({
   children,
   title,
@@ -304,12 +328,7 @@ export function Dialog({
   const id = useId();
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const getFocusable = () =>
-      Array.from(
-        ref.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
-        ) || [],
-      ).filter((element) => element.getClientRects().length > 0);
+    const getFocusable = () => focusable(ref.current);
     (getFocusable()[0] || ref.current)?.focus();
     function trap(event: KeyboardEvent) {
       // A dialog opened over another dialog owns Escape and Tab. Its portal comes later in the document.
@@ -340,10 +359,8 @@ export function Dialog({
       ) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
       }
+      // Tab after the last control reaches the focus guard. The browser first moves through the native media controls.
     }
     document.addEventListener('keydown', trap, true);
     return () => {
@@ -371,6 +388,12 @@ export function Dialog({
           <Button icon="close" aria-label={`Close ${title}`} onClick={onClose} />
         </header>
         {children}
+        <span
+          className={styles.focusGuard}
+          tabIndex={0}
+          data-focus-guard=""
+          onFocus={() => (focusable(ref.current)[0] || ref.current)?.focus()}
+        />
       </div>
     </div>,
     document.body,

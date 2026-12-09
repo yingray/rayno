@@ -1636,3 +1636,17 @@
 }
 
 .sampleImage { min-width: 44px; min-height: 44px; align-self: flex-start; }
+
+/* A sent or received file that is not an inline image. */
+.fileCard { display: flex; flex-direction: column; gap: 8px; width: min(360px, 100%); max-width: 100%; margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: rgb(0 0 0 / 0.18); white-space: normal; overflow-wrap: anywhere; font-size: 13px; line-height: 1.4; }
+.fileSummary { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fileSummary > span:first-child { flex: none; color: var(--accent-soft); }
+.fileName { display: flex; flex-direction: column; min-width: 0; }
+.fileName small { color: var(--muted); font-size: 12px; }
+.fileActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fileActions > button { min-height: 44px; min-width: 44px; }
+.fileActions > [role="status"] { color: var(--muted); font-size: 12px; }
+.fileError { margin: 0; color: #fca5a5; }
+.filePlayer { display: block; width: 100%; max-width: 100%; }
+video.filePlayer { max-height: 360px; border-radius: 8px; background: #000; }
+.messageAttachment > small { color: var(--muted); }

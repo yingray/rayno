@@ -34,7 +34,7 @@ for (const [width, height] of [[320, 640], [360, 740], [390, 844], [430, 900], [
     expect(await workspace.openPrivateImage(true)).toEqual(pixel);
     // Assert
     expect(server.localImageReads).toEqual(['/real/project/private.png']);
-    expect(server.uploadRequests).toEqual([{ filename: 'image.png', size: pixel.length + 40 }]);
+    expect(server.uploadRequests).toEqual([{ filename: 'attachment', size: pixel.length + 40 }]);
     expect(server.uploadHeaders.every(headers => !headers.authorization)).toBe(true);
     const encrypted = [...server.blobs.values()][0];
     expect(await server.encryption.decryptBlob(encrypted, server.dataKey)).toEqual(pixel);

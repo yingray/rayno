@@ -17,7 +17,7 @@ import { draftInWorkspace, recentWorkspaceOptions } from '../data/workspaces';
 import { modelChoiceKey, recentModelChoice, resolveModelChoice } from '../happy/modelPreferences';
 import { newSessionCatalog, permissionOptions, resolveNewSessionPermission } from '../happy/permissionOptions';
 import type { ModelChoice } from '../data/types';
-import { pastedImages, selectedImages } from '../happy/attachments';
+import { ATTACHMENT_ACCEPT, pastedFiles, selectedFiles, toAttachment } from '../happy/attachments';
 import { DirectoryApprovalError } from '../happy/errors';
 import { FolderApprovalDialog } from './SessionPrompts';
 import { handoffRequestPrompt } from '../happy/handoff';
@@ -86,7 +86,7 @@ export function NewSession() {
     }
     const { handoff, ...request } = draft;
     await launch({ ...request, prompt: handoffRequestPrompt(draft.prompt, handoff), agent, model, effort, permissionMode },
-      attachments.map(file => ({ name: file.name, size: file.size, type: file.type, ...(mode === 'live' ? { file } : {}) })));
+      attachments.map(file => toAttachment(file, mode === 'live')));
   }
   // An approved folder retry resends the same draft, so the client keeps its pending request.
   async function launch(request: NewSessionDraft, files: Attachment[], approvedNewDirectoryCreation = false) {
@@ -291,11 +291,11 @@ export function NewSession() {
             </div>
             <div className={styles.inputWell} data-focus-frame onPaste={event => {
               if (busy || !(event.target instanceof HTMLTextAreaElement)) return;
-              const files = pastedImages(event.clipboardData);
+              const files = pastedFiles(event.clipboardData);
               if (!files.length) return;
               event.preventDefault();
-              try { setAttachments(selectedImages(files, attachments)); setError(''); }
-              catch (error) { setError(error instanceof Error ? error.message : 'Could not attach images.'); }
+              try { setAttachments(selectedFiles(files, attachments)); setError(''); }
+              catch (error) { setError(error instanceof Error ? error.message : 'Could not attach files.'); }
             }}>
               {draft.handoff && (
                 <div className={styles.handoff}>
@@ -328,16 +328,16 @@ export function NewSession() {
                 <input
                   ref={fileInput}
                   type="file"
-                  accept="image/png,image/jpeg,image/gif,image/webp"
-                  aria-label={t("Choose new session images")}
+                  accept={ATTACHMENT_ACCEPT}
+                  aria-label={t("Choose new session files")}
                   multiple
                   hidden
                   onChange={(event) => {
                     try {
                       const files = Array.from(event.target.files || []);
-                      setAttachments(selectedImages(files, attachments));
+                      setAttachments(selectedFiles(files, attachments));
                       setError('');
-                    } catch (error) { setError(error instanceof Error ? error.message : 'Could not attach images.'); }
+                    } catch (error) { setError(error instanceof Error ? error.message : 'Could not attach files.'); }
                     event.target.value = '';
                   }}
                 />
@@ -346,7 +346,7 @@ export function NewSession() {
                   icon="attachOutline"
                   variant="ghost"
                   aria-label={t("Attach files to new session")}
-                  title={mode === 'live' ? t("Attach images (up to 20, smaller than 10 MB each)") : undefined}
+                  title={t("Attach files (up to 20, smaller than 10 MB each)")}
                   onClick={() => fileInput.current?.click()}
                 />
                 <span>{models.find((option) => option.value === model)?.label || t('No model available')}{effort ? ` · ${t(effortLabel(effort))}` : ''}</span>

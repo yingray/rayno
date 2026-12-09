@@ -13,7 +13,7 @@ export class PriorityFeaturesPage extends LiveWorkspacePage {
   async submitQuestion() { await this.requests().getByRole('button', { name: /Submit|Send answers/ }).click(); }
   async allowForSession() { await this.requests().getByRole('button', { name: 'Allow for this session', exact: true }).click(); }
   async attachImage(newSession = false) {
-    await this.page.getByLabel(newSession ? 'Choose new session images' : 'Choose chat images', { exact: true }).setInputFiles('tests/fixtures/pixel.png');
+    await this.page.getByLabel(newSession ? 'Choose new session files' : 'Choose chat files', { exact: true }).setInputFiles('tests/fixtures/pixel.png');
   }
   async openImage() {
     const open = this.page.getByRole('button', { name: 'Open image pixel.png', exact: true });

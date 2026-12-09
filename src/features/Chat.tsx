@@ -18,9 +18,11 @@ import { LazyBoundary } from '../components/LazyBoundary';
 import { useEventCallback } from '../components/useEventCallback';
 import { AttachmentThumbnail } from '../components/AttachmentThumbnail';
 import { composerDemoId, samplePng } from '../data/composerDemo';
+import { fileDemoId } from '../data/fileDemo';
+import { sampleFiles as sampleAttachments } from '../data/fileDemoSamples';
 import { DraftComposer } from './DraftComposer';
 import { ContextMeter, ContextWarning } from './ContextMeter';
-import { pastedImages, selectedImages } from '../happy/attachments';
+import { ATTACHMENT_ACCEPT, attachmentKind, attachmentType, formatBytes, inlineImage, pastedFiles, safeBlobType, selectedFiles, toAttachment } from '../happy/attachments';
 import { ResumeSession } from './ResumeSession';
 import { TerminalControl } from './TerminalControl';
 import { ChatSessionMenu } from './ChatSessionMenu';
@@ -169,6 +171,8 @@ export const Chat = memo(function Chat({
   const permissions = useMemo(() => permissionOptions(metadata, effectivePermission), [metadata, effectivePermission]);
   const [picker, setPicker] = useState<'model' | 'permission' | null>(null);
   const [attachments, setAttachments] = useState<File[]>([]);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   const [preview, setPreview] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [composerHeight, setComposerHeight] = useState(160);
@@ -345,19 +349,27 @@ export const Chat = memo(function Chat({
   // Leave the session, and the voice stops.
   useEffect(() => () => stopRecapSpeech(), [session.id]);
   useEffect(() => {
-    if (!preview || !preview.type.startsWith('image/')) {
+    const kind = preview && attachmentKind(preview);
+    if (!preview || !(inlineImage(preview) || kind === 'audio' || kind === 'video')) {
       setPreviewUrl('');
       return;
     }
-    const url = URL.createObjectURL(preview);
+    // A file without a type gets the type of its extension. Safari can refuse to play an untyped blob.
+    const type = safeBlobType(attachmentType(preview));
+    const url = URL.createObjectURL(preview.type === type ? preview : preview.slice(0, preview.size, type));
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [preview]);
 
-  function addImages(files: File[]) {
+  function addFiles(files: File[]) {
     if (pendingRef.current) return;
-    try { setAttachments(selectedImages(files, attachments)); setError(''); }
-    catch (error) { setError(messageError(error)); }
+    try {
+      // The sample buttons add files after an await. Merge with the latest list, not the list of an earlier render.
+      const next = selectedFiles(files, attachmentsRef.current);
+      attachmentsRef.current = next;
+      setAttachments(next);
+      setError('');
+    } catch (error) { setError(messageError(error)); }
   }
   async function send(value: string, dismissKeyboard = false) {
     if (pendingRef.current || disabled || (!value.trim() && !attachments.length)) return;
@@ -371,7 +383,7 @@ export const Chat = memo(function Chat({
       await adapter.sendMessage(
         session.id,
         value,
-        attachments.map((file): Attachment => ({ name: file.name, size: file.size, type: file.type, ...(mode === 'live' ? { file } : {}) })),
+        attachments.map((file): Attachment => toAttachment(file, mode === 'live')),
         messageSettings,
       );
       chosen.forEach(option => answeredOptions.current.add(option.messageId));
@@ -618,20 +630,25 @@ export const Chat = memo(function Chat({
             </div>
             {mode === 'demo' && session.id === composerDemoId && <Button className={styles.sampleImage}
               variant="ghost" icon="attachOutline" disabled={pending}
-              onClick={() => { void samplePng().then(file => addImages([file]), error => setError(messageError(error))); }}>
+              onClick={() => { void samplePng().then(file => addFiles([file]), error => setError(messageError(error))); }}>
               {t('Try a sample PNG')}
+            </Button>}
+            {mode === 'demo' && session.id === fileDemoId && <Button className={styles.sampleImage}
+              variant="ghost" icon="attachOutline" disabled={pending}
+              onClick={() => { void sampleAttachments().then(addFiles, error => setError(messageError(error))); }}>
+              {t('Try sample files')}
             </Button>}
             <div className={styles.composer} data-focus-frame
               onInput={stopRecapSpeech}
               onPaste={event => {
                 if (disabled || pending || session.agent === 'Happy Agent' || !(event.target instanceof HTMLTextAreaElement)) return;
-                const files = pastedImages(event.clipboardData);
-                if (files.length) { event.preventDefault(); addImages(files); }
+                const files = pastedFiles(event.clipboardData);
+                if (files.length) { event.preventDefault(); addFiles(files); }
               }}
               onDragOver={event => { if (!disabled && !pending && event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
               onDrop={event => {
                 if (disabled || pending) return;
-                event.preventDefault(); addImages(Array.from(event.dataTransfer.files));
+                event.preventDefault(); addFiles(Array.from(event.dataTransfer.files));
               }}>
 
               {attachments.length > 0 && (
@@ -661,13 +678,13 @@ export const Chat = memo(function Chat({
               >
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/gif,image/webp"
-                  aria-label={t("Choose chat images")}
+                  accept={ATTACHMENT_ACCEPT}
+                  aria-label={t("Choose chat files")}
                   multiple
                   hidden
                   ref={fileInput}
                   onChange={(event) => {
-                    addImages(Array.from(event.target.files || []));
+                    addFiles(Array.from(event.target.files || []));
                     event.target.value = '';
                   }}
                 />
@@ -677,7 +694,7 @@ export const Chat = memo(function Chat({
                   icon="add"
                   aria-label={t("Attach files")}
                   disabled={disabled || pending || session.agent === 'Happy Agent'}
-                  title={mode === 'live' ? t("Attach images (up to 20, smaller than 10 MB each)") : undefined}
+                  title={t("Attach files (up to 20, smaller than 10 MB each)")}
                   onClick={() => fileInput.current?.click()}
                 />
                 <Button
@@ -862,13 +879,15 @@ export const Chat = memo(function Chat({
       )}
       {preview && (
         <Dialog className={styles.imageDialog} title={preview.name} onClose={() => setPreview(null)}>
-          {previewUrl ? (
+          {previewUrl && inlineImage(preview) ? (
             <img className={styles.attachmentPreview} src={previewUrl} alt={preview.name} />
-          ) : (
-            <p>
-              {preview.type || 'File'} · {(preview.size / 1024).toFixed(1)}{' '}{t("KB")}</p>
-          )}
-          <p>{mode === 'live' ? t("This image is encrypted before upload when you send.") : t("This file stays local. Only its name appears in the saved conversation.")}</p>
+          ) : previewUrl && attachmentKind(preview) === 'video' ? (
+            <video className={styles.attachmentPreview} src={previewUrl} controls playsInline aria-label={t("Video {name}", { name: preview.name })} />
+          ) : previewUrl ? (
+            <audio className={styles.filePlayer} src={previewUrl} controls aria-label={t("Audio {name}", { name: preview.name })} />
+          ) : null}
+          <p>{toAttachment(preview, false).type || 'File'} · {formatBytes(preview.size)}</p>
+          <p>{mode === 'live' ? t("This file is encrypted before upload when you send.") : t("This file stays local. Only its name appears in the saved conversation.")}</p>
         </Dialog>
       )}
     </section>

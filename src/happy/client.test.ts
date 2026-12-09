@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base64 } from './crypto';
 import { HappyClient } from './client';
+import { toAttachment } from './attachments';
 import type { Json } from './normalize';
 import { OfflineCache } from './offlineCache';
 import { defaultNewDraft } from '../data/defaults';
@@ -200,6 +201,22 @@ describe('Happy client protocol', () => {
     if (allowed) await expect(created).resolves.toBe('session');
     else await expect(created).rejects.toThrow('Choose an available permission mode');
     expect(socket.emitWithAck).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+  it('should refuse a document before a session starts on a computer whose CLI cannot pass it to the agent', async () => {
+    // Arrange
+    const originalFetch = fetchMock.getMockImplementation()! as (url: string) => Promise<Response>;
+    const machine = { id: 'computer', active: true, metadataVersion: 1, dataEncryptionKey: null,
+      metadata: await client.encryption.encrypt({ host: 'Test computer', homeDir: '/real', happyCliVersion: '1.2.6' }, null) };
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/v1/machines')
+      ? response([machine]) : originalFetch(url));
+    await start();
+    const pdf = toAttachment(new File(['%PDF-1.4'], 'brief.pdf', { type: 'application/pdf' }), true);
+    const draft = { ...defaultNewDraft, machineId: 'computer', path: '/real/project', type: 'Worktree' as const, worktree: 'feature/brief' };
+    // Act
+    const created = client.createSession(draft, [pdf]);
+    // Assert
+    await expect(created).rejects.toThrow('The Happy CLI on this computer sends only images to the agent.');
+    expect(socket.emitWithAck).not.toHaveBeenCalled();
   });
   it('should ask before the daemon creates a missing folder and retry the same request with approval', async () => {
     // Arrange
@@ -1635,6 +1652,70 @@ describe('Happy client protocol', () => {
     const names = await Promise.all(packets.map(async (packet) => (await client.encryption.decrypt<Json>(packet.content, key)).content?.data?.ev?.name));
     expect(names.filter(Boolean)).toEqual(attachments.map((attachment) => attachment.name));
   });
+  it('should send the MIME type of documents and media in their file events', async () => {
+    // Arrange
+    session.metadata = await client.encryption.encrypt({ ...metadata, capabilities: { fileAttachments: true } }, null);
+    await start();
+    const files = [
+      new File(['%PDF-1.4'], 'report.pdf', { type: 'application/pdf' }),
+      new File(['PK'], 'rates.xlsx', { type: '' }),
+      new File([new Uint8Array([0xff, 0xfb])], 'voice.mp3', { type: 'audio/mpeg' }),
+    ];
+    const attachments = files.map(file => toAttachment(file, true));
+    const packets: Json[] = [], uploadNames: string[] = [];
+    let uploads = 0;
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith('/attachments/request-upload')) {
+        uploadNames.push(JSON.parse(String(init?.body)).filename);
+        return response({ ref: `ref-${uploads++}`, uploadUrl: `https://storage.test/ref-${uploads}` });
+      }
+      if (path.startsWith('https://storage.test/')) return new Response(null, { status: 200 });
+      const sent = JSON.parse(String(init?.body)).messages;
+      packets.push(...sent);
+      return response({ messages: sent.map((packet: Json, index: number) => ({ id: `sent-${index}`, seq: index + 1, localId: packet.localId, createdAt: 200 })) });
+    });
+    const key = (client as any).sessions.get('session').key;
+    // Act
+    await client.sendMessage('session', 'Check these files', attachments, { permissionMode: 'plan' });
+    // Assert
+    const events = (await Promise.all(packets.map(async (packet) => (await client.encryption.decrypt<Json>(packet.content, key)).content?.data?.ev)))
+      .filter(Boolean);
+    expect(events).toEqual([
+      expect.objectContaining({ t: 'file', name: 'report.pdf', mimeType: 'application/pdf' }),
+      expect.objectContaining({ t: 'file', name: 'rates.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      expect.objectContaining({ t: 'file', name: 'voice.mp3', mimeType: 'audio/mpeg' }),
+    ]);
+    expect(uploadNames).toEqual(['attachment', 'attachment', 'attachment']);
+  });
+  it('should refuse files that are not images when the session CLI cannot pass them to the agent', async () => {
+    // Arrange
+    await start();
+    const pdf = toAttachment(new File(['%PDF-1.4'], 'report.pdf', { type: 'application/pdf' }), true);
+    const calls = fetchMock.mock.calls.length;
+    // Act
+    const sending = client.sendMessage('session', 'Read this', [pdf], { permissionMode: 'plan' });
+    // Assert
+    await expect(sending).rejects.toThrow('The Happy CLI of this session sends only images to the agent.');
+    expect(fetchMock.mock.calls.slice(calls).some(([url]) => String(url).includes('/attachments/'))).toBe(false);
+  });
+  it('should load a document with a safe type and without the image cache', async () => {
+    // Arrange
+    await start();
+    const bytes = new TextEncoder().encode('<html><script>alert(1)</script></html>');
+    const encrypted = await client.encryption.encryptBlob(bytes, (client as any).sessions.get('session').key);
+    fetchMock.mockImplementation(async (url: string | URL) => String(url).includes('request-download')
+      ? response({ downloadUrl: 'https://storage.test/file' }) : new Response(encrypted as BodyInit));
+    const saveImage = vi.spyOn((client as any).cache, 'saveImage');
+    // Act
+    const pdf = await client.loadFile('session', 'file-ref', 'application/pdf');
+    const page = await client.loadFile('session', 'file-ref', 'text/html');
+    // Assert
+    expect(pdf.type).toBe('application/pdf');
+    expect(page.type).toBe('application/octet-stream');
+    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(bytes);
+    expect(saveImage).not.toHaveBeenCalled();
+  });
   it('should drop an unconfirmed recap request when the next send is a normal message', async () => {
     // Arrange
     await start();
@@ -2829,7 +2910,7 @@ describe('private local images', () => {
     const calls = socket.emitWithAck.mock.calls;
     expect(calls.filter(([event]) => event === 'rpc-call')).toHaveLength(2);
     const upload = fetchMock.mock.calls.find(([url]) => String(url).endsWith('request-upload'))!;
-    expect(JSON.parse(upload[1].body)).toEqual({ filename: 'image.png', size: bytes.length + 40 });
+    expect(JSON.parse(upload[1].body)).toEqual({ filename: 'attachment', size: bytes.length + 40 });
     const transfer = fetchMock.mock.calls.find(([url]) => String(url).startsWith('https://storage.test'))!;
     expect(transfer[1].headers.get('Authorization')).toBeNull();
     expect(await client.encryption.decryptBlob(transfer[1].body, null)).toEqual(bytes);
@@ -2883,11 +2964,11 @@ describe('Happy client background sync', () => {
   const hang = (_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) =>
     init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
   // The headers arrive, but the body never ends. Like a real fetch, an abort of the signal fails the body.
-  const stalledBody = (_url: string | URL, init?: RequestInit) => {
+  const stalledBody = (_url: string | URL, init?: RequestInit, headers: Record<string, string> = {}) => {
     let fail = (_reason: unknown) => {};
     init?.signal?.addEventListener('abort', () => fail(init.signal!.reason));
     return Promise.resolve(new Response(new ReadableStream({ start: (stream) => { fail = (reason) => stream.error(reason); } }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      { status: 200, headers: { 'Content-Type': 'application/json', ...headers } }));
   };
   const failSessions = () => fetchMock.mockImplementation(async (url: string) => url.includes('/v2/sessions')
     ? response({ error: 'Could not read the workspace. Try again.' }, 503)
@@ -2941,13 +3022,75 @@ describe('Happy client background sync', () => {
       ? response({ downloadUrl: 'https://happy.test/blob' }) : stalledBody(url, init));
     // Act
     const image = client.loadImage('session', 'image-ref');
-    const result = expect(image).rejects.toThrow('The image server did not answer within 45 seconds.');
+    const result = expect(image).rejects.toThrow('The file transfer did not finish in time.');
     // The download timer starts after the cache read and the download request.
     const downloading = () => fetchMock.mock.calls.some(([url]) => String(url) === 'https://happy.test/blob');
     for (let step = 0; step < 50 && !downloading(); step++) await vi.advanceTimersByTimeAsync(0);
     expect(downloading()).toBe(true);
     await vi.advanceTimersByTimeAsync(45000);
     // Assert
+    await result;
+  });
+  it('should give a large download more time when the response states its size', async () => {
+    // Arrange
+    await start();
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => String(url).includes('request-download')
+      ? response({ downloadUrl: 'https://happy.test/blob' })
+      : stalledBody(url, init, { 'Content-Length': String(1024 * 1024) }));
+    let settled = false;
+    // Act
+    const loading = client.loadFile('session', 'file-ref', 'video/mp4');
+    void loading.then(() => { settled = true; }, () => { settled = true; });
+    const result = expect(loading).rejects.toThrow('The file transfer did not finish in time.');
+    const downloading = () => fetchMock.mock.calls.some(([url]) => String(url) === 'https://happy.test/blob');
+    for (let step = 0; step < 50 && !downloading(); step++) await vi.advanceTimersByTimeAsync(0);
+    expect(downloading()).toBe(true);
+    await vi.advanceTimersByTimeAsync(45000);
+    // Assert
+    expect(settled).toBe(false);
+    // 1 MiB gets 16 more seconds.
+    await vi.advanceTimersByTimeAsync(16000);
+    await result;
+  });
+  it('should not extend the download deadline past the file limit', async () => {
+    // Arrange
+    await start();
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => String(url).includes('request-download')
+      ? response({ downloadUrl: 'https://happy.test/blob' })
+      : stalledBody(url, init, { 'Content-Length': String(1024 ** 3) }));
+    // Act
+    const loading = client.loadFile('session', 'file-ref', 'video/mp4');
+    const result = expect(loading).rejects.toThrow('The file transfer did not finish in time.');
+    const downloading = () => fetchMock.mock.calls.some(([url]) => String(url) === 'https://happy.test/blob');
+    for (let step = 0; step < 50 && !downloading(); step++) await vi.advanceTimersByTimeAsync(0);
+    expect(downloading()).toBe(true);
+    // A 10 MB file gets 160 more seconds.
+    await vi.advanceTimersByTimeAsync(45000 + 160000);
+    // Assert
+    await result;
+  });
+  it('should give a large upload more time than a small one', async () => {
+    // Arrange
+    await start();
+    const bytes = new Uint8Array(1024 * 1024);
+    bytes.set([0x89, 0x50, 0x4e, 0x47]);
+    const file = new File([bytes], 'large.png', { type: 'image/png' });
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => String(url).endsWith('/attachments/request-upload')
+      ? response({ ref: 'large-ref', uploadUrl: 'https://storage.test/large' }) : hang(String(url), init));
+    let settled = false;
+    // Act
+    const sending = client.sendMessage('session', 'Check this', [toAttachment(file, true)], { permissionMode: 'plan' });
+    void sending.then(() => { settled = true; }, () => { settled = true; });
+    const result = expect(sending).rejects.toThrow('The file transfer did not finish in time.');
+    // Encryption runs outside the fake timers. The deadline starts with the upload.
+    const uploading = () => fetchMock.mock.calls.some(([url]) => String(url) === 'https://storage.test/large');
+    for (let step = 0; step < 500 && !uploading(); step++) await new Promise(resolve => setImmediate(resolve));
+    expect(uploading()).toBe(true);
+    await vi.advanceTimersByTimeAsync(45000);
+    // Assert
+    expect(settled).toBe(false);
+    // The encrypted file has 1 MiB plus 40 bytes, so it gets 17 more seconds.
+    await vi.advanceTimersByTimeAsync(17000);
     await result;
   });
   it('should not save the offline cache for activity events alone', async () => {

@@ -50,6 +50,20 @@ Metadata uses the existing version-conflict retry. A lost metadata acknowledgeme
 Saved refs use the normal authenticated download, decryption, and encrypted offline cache. No GitHub upload or public URL is involved.
 The existing CLI workspace path checks remain in force; imports do not run shell commands or bypass them for outside paths.
 
+Chat and new-session attachments accept images, audio, video, PDF, Word, Excel, PowerPoint, OpenDocument, RTF, CSV, TSV,
+Markdown, JSON, and plain text, up to 20 files of less than 10 MB each. The 10 MB limit is `MAX_FILE_SIZE` in the server's
+`attachmentRoutes.ts`. Each file uses the existing encrypted blob upload and a user `file` session event
+(`happy-wire/src/sessionProtocol.ts`) with `mimeType` set. When the browser gives no type or a vendor type, the file extension decides.
+Old file events without `mimeType` stay images. Only PNG, JPEG, GIF, and WebP show inline. Other files show a card that downloads
+and decrypts the file only on request; audio and video play in the chat after that request. The offline image cache does not keep these
+files. A loaded file never gets a markup type (`text/html`, `image/svg+xml`), and the card saves it with a `download` link.
+The Happy CLI handles attachment delivery. Claude and Codex get raster images as image input. A CLI that supports other files
+saves them under `~/.happy/attachments/<session>/` with private permissions, and the prompt lists their paths. For Codex,
+a `<happy-system>` block holds the list, so a rebuilt thread does not show it. Such a CLI sets `capabilities.fileAttachments: true`
+in the session metadata and in the machine metadata (`daemon/run.ts`, `api/apiMachine.ts`). An older CLI drops the files that are
+not images without an error. So Rayno refuses those files for a session without this flag, and checks the machine flag before it
+starts a new session. The upload request sends the generic name `attachment`; the real name is only in the encrypted event.
+
 Codex `visualize` references on a separate Markdown line show an Open visualization card.
 An explicit open reads an HTML file of up to 1 MB from the same session with `listDirectory` and `readFile`.
 Rayno checks the path and each directory entry before it reads the file. Links and files outside the workspace are unavailable.

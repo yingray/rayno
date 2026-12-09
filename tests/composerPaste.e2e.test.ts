@@ -43,7 +43,7 @@ test('pasting images should enforce upload limits and leave plain text to the br
   await demo.openPasteDemo();
   await demo.message().fill('Keep this draft');
   await demo.pasteImage(demo.message(), false, 10 * 1024 * 1024);
-  await expect(page.getByText('Each image must be smaller than 10 MB.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Each file must be smaller than 10 MB.', { exact: true })).toBeVisible();
   await expect(demo.message()).toHaveValue('Keep this draft');
   expect(await demo.message().evaluate(element => {
     const data = new DataTransfer(); data.setData('text/plain', 'Plain text');

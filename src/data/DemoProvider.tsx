@@ -15,6 +15,7 @@ import { replyOptionsDemoId, createReplyOptionsDemo, replyOptionsDemoChoices } f
 import { toolTimelineDemoId, createToolTimelineDemo } from './toolTimelineDemo';
 import { gitDiffDemoId, createGitDiffDemo } from './gitDiffDemo';
 import { createComposerDemo } from './composerDemo';
+import { createFileDemo, fileDemoId } from './fileDemo';
 import { createSessionIdsDemo } from './sessionIdsDemo';
 import { createPinSessionsDemo } from './pinSessionsDemo';
 import { createSettleSessionsDemo } from './settleSessionsDemo';
@@ -106,8 +107,9 @@ export function DemoProvider({
       const restored = restoreState(localStorage.getItem(STORAGE_KEY), fallback);
       const copyRequestDemo = createCopyRequestDemo();
       const replyOptionsDemo = createReplyOptionsDemo();
+      const fileDemo = createFileDemo();
       // Update only the built-in instructions. Keep saved messages and account choices.
-      for (const example of [...createComposerDemo(), copyRequestDemo, replyOptionsDemo]) {
+      for (const example of [...createComposerDemo(), copyRequestDemo, replyOptionsDemo, fileDemo]) {
         const saved = restored.sessions.find(session => session.id === example.id);
         if (!saved) continue;
         saved.messages = saved.messages.map(message => {
@@ -146,6 +148,9 @@ export function DemoProvider({
         restored.sessions = [...restored.sessions, copyRequestDemo];
       if (!restored.sessions.some(session => session.id === replyOptionsDemoId))
         restored.sessions = [...restored.sessions, replyOptionsDemo];
+      // Older saved demo data gets the file attachment example, too.
+      if (!restored.sessions.some(session => session.id === fileDemoId))
+        restored.sessions = [...restored.sessions, fileDemo];
       if (window.location.pathname === `/session/${invocationDemoId}`
         && !restored.sessions.some(session => session.id === invocationDemoId)) {
         return { ...restored, sessions: [...restored.sessions, createInvocationDemo()] };

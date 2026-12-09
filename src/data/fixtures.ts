@@ -74,6 +74,7 @@ import { createReplyNavigatorDemo } from './replyNavigatorDemo';
 import { createToolTimelineDemo } from './toolTimelineDemo';
 import { createGitDiffDemo } from './gitDiffDemo';
 import { createComposerDemo } from './composerDemo';
+import { createFileDemo } from './fileDemo';
 import { createSessionIdsDemo } from './sessionIdsDemo';
 import { createPinSessionsDemo } from './pinSessionsDemo';
 import { createWorkspaceLayoutDemo } from './workspaceLayoutDemo';
@@ -240,6 +241,7 @@ export function createInitialState(now = Date.now()): DemoState {
   sessions.push(createToolTimelineDemo(now));
   sessions.push(createGitDiffDemo(now));
   sessions.push(...createComposerDemo(now));
+  sessions.push(createFileDemo(now));
   sessions.push(...createSessionIdsDemo(now));
   sessions.push(createPinSessionsDemo(now));
   sessions.push(...createSettleSessionsDemo(now));

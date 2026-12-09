@@ -132,6 +132,7 @@ export class HappyServer {
       path: '/real/project',
       machineId: 'computer',
       flavor: 'claude',
+      capabilities: { fileAttachments: true },
       summary: { text: 'Connected workspace' },
       models: [{ code: 'model-from-daemon', value: 'Model from daemon' }],
     };

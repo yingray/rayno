@@ -57,7 +57,7 @@ import { countRequest, markRecovery, timeStage, timeStageAsync } from './perf';
 import { mapLimit } from '../data/mapLimit';
 import { SIDE_CHAT_AGENT_LIMIT } from '../data/sideChats';
 import type { GoalAction } from './agentGoal';
-import { imageMime, transferUrl, validateImages } from './attachments';
+import { MAX_ATTACHMENT_BYTES, imageMime, inlineImage, safeBlobType, transferUrl, validateAttachments } from './attachments';
 import { localImageKey, localImagePath, MAX_LOCAL_IMAGE_BYTES, savedLocalImage } from './localImages';
 import type { ScatterChart } from './visualizations';
 import { resumeUnavailable } from './resume';
@@ -86,6 +86,8 @@ function updateQueue(body: Json) {
   return typeof id === 'string' ? 'session:' + id : 'other';
 }
 const REQUEST_TIMEOUT = 'timeout';
+// A file transfer gets 45 seconds, plus 1 second for each 64 KiB. A 10 MB file then has time at about 512 kbit/s.
+const transferDeadline = (bytes: number) => 45_000 + Math.ceil(bytes / 65_536) * 1000;
 const REQUEST_CLOSED = 'closed';
 const REQUEST_STALE = 'stale';
 // A read that the client cancels after the app resumes. A newer read replaces it, so it is not a sync failure.
@@ -1955,7 +1957,7 @@ export class HappyClient implements DemoAdapter {
     extraMeta: Json = {},
   ) {
     if (this.snapshot.offline) throw new Error('Reconnect before you send this message. Your draft stays on this device.');
-    validateImages(attachments);
+    validateAttachments(attachments);
     if (!content.trim() && !attachments.length) return;
     if (this.sending.has(id)) throw new Error('This message is already in progress.');
     const source = this.getSession(id);
@@ -1996,8 +1998,11 @@ export class HappyClient implements DemoAdapter {
         if (effort) meta.effort = effort;
         else delete meta.effort;
       }
-      if (attachments.length && isRig(metadata)) throw new Error('Images are available for Claude and Codex sessions.');
-      // Read at most 4 images at the same time: 20 images of 10 MB would otherwise be in memory together.
+      if (attachments.length && isRig(metadata)) throw new Error('Attachments are available for Claude and Codex sessions.');
+      // An older Happy CLI gives only images to the agent. It drops other files and reports no error.
+      if (attachments.some(file => !inlineImage(file)) && metadata.capabilities?.fileAttachments !== true)
+        throw new Error('The Happy CLI of this session sends only images to the agent. Remove the other files, or update Happy CLI and start a new session.');
+      // Read at most 4 files at the same time: 20 files of 10 MB would otherwise be in memory together.
       const imageHashes = await mapLimit(attachments, ATTACHMENT_CONCURRENCY,
         async file => base64(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.file!.arrayBuffer())), true));
       const raw = { role: 'user', content: { type: 'text', text: content.trim() }, meta };
@@ -2034,12 +2039,12 @@ export class HappyClient implements DemoAdapter {
           'A previous send has no confirmation. Retry the original draft and model/effort/permission choices, or check the message in the Happy app.',
         );
       if (!packet) {
-        // Upload at most 4 images at the same time. The files keep the order of the attachments.
+        // Upload at most 4 files at the same time. The files keep the order of the attachments.
         const files = await mapLimit(attachments, ATTACHMENT_CONCURRENCY, async (attachment) => {
-          const ref = await this.uploadImage(id, attachment);
+          const ref = await this.uploadAttachment(id, attachment);
           const rawFile = { role: 'session', content: { type: 'session', data: {
             id: crypto.randomUUID(), time: Date.now(), role: 'user', ev: {
-              t: 'file', ref, name: attachment.name, size: attachment.size,
+              t: 'file', ref, name: attachment.name, size: attachment.size, ...(attachment.type ? { mimeType: attachment.type } : {}),
             },
           } } };
           return { localId: crypto.randomUUID(), content: await this.encryption.encrypt(rawFile, source.key) };
@@ -2095,42 +2100,53 @@ export class HappyClient implements DemoAdapter {
     return !missing.size;
   }
   // `read` consumes the body inside the deadline. The default reads nothing.
-  private async transfer<T = void>(value: string, init: RequestInit, read?: (response: Response) => Promise<T>): Promise<T> {
+  // `bytes` is the size of the upload body. A download gets its size from the response headers.
+  private async transfer<T = void>(value: string, init: RequestInit, read?: (response: Response) => Promise<T>, bytes = 0): Promise<T> {
     const url = transferUrl(value, this.credentials.server);
     const controller = new AbortController();
     this.controllers.set(controller, false);
-    const timer = window.setTimeout(() => controller.abort(REQUEST_TIMEOUT), 45000);
+    let timer = 0;
+    const wait = (size: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => controller.abort(REQUEST_TIMEOUT), transferDeadline(size));
+    };
+    wait(bytes);
     try {
       const headers = new Headers(init.headers);
       if (url.origin === new URL(this.credentials.server).origin) headers.set('Authorization', `Bearer ${this.credentials.token}`);
       const response = await fetch(url, { ...init, headers, signal: controller.signal, credentials: 'omit', redirect: 'error' });
       this.assertAlive();
-      if (!response.ok) throw new Error(`Image transfer failed (${response.status}). Retry with your images still attached.`);
+      if (!response.ok) throw new Error(`File transfer failed (${response.status}). Retry with your files still attached.`);
+      // The body of a download starts a new deadline for its size.
+      // A stated size above the file limit does not extend the deadline.
+      if (read) wait(Math.min(Number(response.headers.get('Content-Length')) || 0, MAX_ATTACHMENT_BYTES + 40));
       const body = read ? await read(response) : undefined as T;
       this.assertAlive();
       return body;
     } catch (error) {
-      if (controller.signal.aborted) throw abortError(controller.signal, 'The image server did not answer within 45 seconds.');
+      if (controller.signal.aborted) throw abortError(controller.signal, 'The file transfer did not finish in time. Check the connection and retry.');
       throw error;
     } finally { window.clearTimeout(timer); this.controllers.delete(controller); }
   }
-  private async uploadImage(id: string, attachment: Attachment) {
+  private async uploadAttachment(id: string, attachment: Attachment) {
     const encrypted = await this.encryption.encryptBlob(new Uint8Array(await attachment.file!.arrayBuffer()), this.getSession(id).key);
     const upload = await this.request(`/v1/sessions/${encodeURIComponent(id)}/attachments/request-upload`, {
-      method: 'POST', body: JSON.stringify({ filename: attachment.name, size: encrypted.length }),
+      // The server stores an opaque blob. The real name goes only in the encrypted file event.
+      method: 'POST', body: JSON.stringify({ filename: 'attachment', size: encrypted.length }),
     });
-    if (typeof upload.ref !== 'string' || typeof upload.uploadUrl !== 'string') throw new Error('The image server returned an invalid upload request.');
+    if (typeof upload.ref !== 'string' || typeof upload.uploadUrl !== 'string') throw new Error('The file server returned an invalid upload request.');
     if (upload.method === 'POST') {
       const form = new FormData();
       for (const [name, value] of Object.entries(record(upload.formFields))) {
-        if (typeof value !== 'string') throw new Error('The image upload policy is invalid.');
+        if (typeof value !== 'string') throw new Error('The file upload policy is invalid.');
         form.append(name, value);
       }
       form.append('file', new Blob([encrypted as BlobPart], { type: 'application/octet-stream' }), 'blob');
-      await this.transfer(upload.uploadUrl, { method: 'POST', body: form });
+      await this.transfer(upload.uploadUrl, { method: 'POST', body: form }, undefined, encrypted.length);
     } else if (!upload.method || upload.method === 'PUT') {
-      await this.transfer(upload.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: encrypted as BodyInit });
-    } else throw new Error('This image upload method is not supported.');
+      await this.transfer(upload.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: encrypted as BodyInit },
+        undefined, encrypted.length);
+    } else throw new Error('This file upload method is not supported.');
     return upload.ref as string;
   }
   async loadImage(id: string, ref: string): Promise<Blob> {
@@ -2145,11 +2161,7 @@ export class HappyClient implements DemoAdapter {
       } catch { /* A damaged cached image can be fetched again while online. */ }
     }
     if (this.snapshot.offline) throw new Error('This image is not saved on this device. Open it once while online.');
-    const result = await this.request(`/v1/sessions/${encodeURIComponent(id)}/attachments/request-download`, {
-      method: 'POST', body: JSON.stringify({ ref }),
-    });
-    if (typeof result.downloadUrl !== 'string') throw new Error('The image server returned an invalid download request.');
-    const encrypted = await this.transfer(result.downloadUrl, {}, async (response) => new Uint8Array(await response.arrayBuffer()));
+    const encrypted = await this.downloadAttachment(id, ref);
     const bytes = await this.encryption.decryptBlob(encrypted, source.key);
     const type = imageMime(bytes);
     this.assertAlive();
@@ -2159,6 +2171,24 @@ export class HappyClient implements DemoAdapter {
     await this.cacheWrite;
     this.assertAlive();
     return new Blob([bytes as BlobPart], { type });
+  }
+  /**
+   * Load a file that is not an inline image: a document, audio, or video.
+   * These files can be 10 MB each, so the offline image cache does not keep them.
+   */
+  async loadFile(id: string, ref: string, type: string): Promise<Blob> {
+    const source = this.getSession(id);
+    if (this.snapshot.offline) throw new Error('Connect to open this file. Files other than images are not saved on this device.');
+    const bytes = await this.encryption.decryptBlob(await this.downloadAttachment(id, ref), source.key);
+    this.assertAlive();
+    return new Blob([bytes as BlobPart], { type: safeBlobType(type) });
+  }
+  private async downloadAttachment(id: string, ref: string) {
+    const result = await this.request(`/v1/sessions/${encodeURIComponent(id)}/attachments/request-download`, {
+      method: 'POST', body: JSON.stringify({ ref }),
+    });
+    if (typeof result.downloadUrl !== 'string') throw new Error('The file server returned an invalid download request.');
+    return this.transfer(result.downloadUrl, {}, async (response) => new Uint8Array(await response.arrayBuffer()));
   }
   async loadVisualization(id: string, messageId: string, source: string): Promise<ScatterChart[]> {
     const session = this.getSession(id);
@@ -2221,7 +2251,7 @@ export class HappyClient implements DemoAdapter {
       this.assertAlive();
       // Keep the original path and filename inside encrypted metadata, not the upload policy.
       const file = new File([bytes as BlobPart], name, { type });
-      const ref = await this.uploadImage(id, { name: 'image.' + type.split('/')[1], size: bytes.length, type, file });
+      const ref = await this.uploadAttachment(id, { name: 'image.' + type.split('/')[1], size: bytes.length, type, file });
       attachment = { ref, name, size: bytes.length, type };
       this.uploadedLocalImages.set(key, attachment);
     }
@@ -2474,7 +2504,7 @@ export class HappyClient implements DemoAdapter {
   }
   async createSession(draft: NewSessionDraft, attachments: Attachment[] = [], { recapMode, recapStyle, approvedNewDirectoryCreation = false }:
     { recapMode?: RecapMode; recapStyle?: string; approvedNewDirectoryCreation?: boolean } = {}) {
-    validateImages(attachments);
+    validateAttachments(attachments);
     if (!this.socket?.connected) throw new Error('Reconnect before you start a session.');
     const machine = this.machines.get(draft.machineId);
     if (!machine?.wire.active) throw new Error('Choose an online computer.');
@@ -2488,6 +2518,9 @@ export class HappyClient implements DemoAdapter {
     const levels = effortOptions(catalog, draft.model);
     if (levels.length && (!draft.effort || !levels.includes(draft.effort)))
       throw new Error('Choose a supported effort before you start a session.');
+    // Check before the spawn: a refused file must not leave a new session without its first message.
+    if (agent !== 'rig' && attachments.some(file => !inlineImage(file)) && machine.metadata.capabilities?.fileAttachments !== true)
+      throw new Error('The Happy CLI on this computer sends only images to the agent. Remove the other files, or update Happy CLI.');
     let directory = draft.path.trim().replace(/^~(?=\/|$)/, machine.metadata.homeDir || '~');
     if (!directory.startsWith('/'))
       throw new Error('Enter an absolute folder path on this computer.');
