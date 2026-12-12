@@ -7,6 +7,7 @@ import type { Machine } from '../data/types';
 import styles from './monitor.module.css';
 import { MachineManagement } from './MachineManagement';
 import { formatBytes, getDiskFreePercent, isDiskLow } from '../happy/machineHealth';
+import { normalizeMachine } from '../happy/normalize';
 
 function ComputerCard({
   machine,
@@ -186,7 +187,11 @@ export function Monitor() {
       ? []
       : machines.map((machine) =>
           scenario === 'offline'
-            ? { ...machine, online: false }
+            ? normalizeMachine({
+                wire: { id: machine.id, active: false },
+                metadata: { host: machine.name, platform: machine.os },
+                key: null,
+              }, machine)
             : scenario === 'critical' && machine.id === 'mini'
               ? { ...machine, battery: 6 }
               : scenario === 'lowdisk' && machine.id === 'mbp'

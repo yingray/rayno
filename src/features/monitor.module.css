@@ -35,7 +35,7 @@
   border-radius: 50%;
 }
 .refresh {
-  height: 38px;
+  min-height: 44px;
 }
 .demoToolbar {
   display: flex;
@@ -504,8 +504,7 @@
     margin-top: 8px;
   }
   .refresh {
-    height: 38px;
-    width: 38px;
+    width: 44px;
     padding: 0;
   }
   .refresh > span:last-child:not(:first-child) {

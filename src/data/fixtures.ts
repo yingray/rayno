@@ -169,7 +169,7 @@ export function createInitialState(now = Date.now()): DemoState {
       id: 'machine-health',
       workspace: 'infra',
       project: 'Personal',
-      title: 'Investigate intermittent machine health readings',
+      title: 'Check Monitor storage after a refresh',
       agent: 'Codex',
       branch: 'debug/health',
       additions: 12,
@@ -229,7 +229,9 @@ export function createInitialState(now = Date.now()): DemoState {
       {
         id: `${session.id}-welcome`,
         role: 'assistant',
-        content: `This is the **${session.workspace}** workspace.\n\n${session.title}.\n\nSend a message to explore the local demo. Replies are simulated and stay in this browser.`,
+        content: session.id === 'machine-health'
+          ? 'Open [Monitor](/monitor?demo=1) and press **Refresh**. Switch **Preview state** to **All offline**, then back to **Normal**. Storage on demo-laptop should stay at **412 GB** throughout. The readings and connection changes are simulated.'
+          : `This is the **${session.workspace}** workspace.\n\n${session.title}.\n\nSend a message to explore the local demo. Replies are simulated and stay in this browser.`,
       },
     ];
   });

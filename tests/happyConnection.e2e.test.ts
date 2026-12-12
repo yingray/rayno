@@ -133,6 +133,22 @@ test('connected actions should use real permissions, files, usage, and independe
   expect(await page.evaluate(() => localStorage.getItem('rayno.credentials'))).toBeNull();
 });
 
+test('Monitor should keep the last storage reading across computer activity updates', async ({ page }) => {
+  const server = new HappyServer();
+  await server.install(page);
+  const workspace = new LiveWorkspacePage(page);
+  await workspace.refreshMonitor();
+  const storage = page.getByRole('meter', { name: 'Storage' });
+  await expect(storage).toContainText('250 GB');
+
+  server.setMachineActive(false);
+  await expect(page.getByText(/Last read .*stale/)).toBeVisible();
+  await expect(storage).toContainText('250 GB');
+  server.setMachineActive(true);
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await expect(storage).toContainText('250 GB');
+});
+
 test('session info should not link to another client', async ({ page }) => {
   // Arrange
   const server = new HappyServer();

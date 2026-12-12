@@ -110,9 +110,12 @@ export function DemoProvider({
       const replyOptionsDemo = createReplyOptionsDemo();
       const fileDemo = createFileDemo();
       // Update only the built-in instructions. Keep saved messages and account choices.
-      for (const example of [...createComposerDemo(), copyRequestDemo, replyOptionsDemo, fileDemo]) {
+      const monitorDemo = fallback.sessions.find(session => session.id === 'machine-health')!;
+      for (const example of [...createComposerDemo(), copyRequestDemo, replyOptionsDemo, fileDemo, monitorDemo]) {
         const saved = restored.sessions.find(session => session.id === example.id);
         if (!saved) continue;
+        if (example === monitorDemo && saved.title === 'Investigate intermittent machine health readings')
+          saved.title = example.title;
         saved.messages = saved.messages.map(message => {
           const intro = example.messages.find(item => item.id === message.id);
           return intro && message.role === 'assistant' ? { ...message, content: intro.content } : message;

@@ -31,10 +31,28 @@ test('the Monitor storage tile should show free space and repeat the low disk pr
 test('the Monitor storage tile should fit phones, a short keyboard viewport, and landscape', async ({ page }, testInfo) => {
   // Arrange
   await page.goto('/monitor?demo=1');
-  await page.getByLabel('Monitor preview state').selectOption('lowdisk');
+  const preview = page.getByLabel('Monitor preview state');
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  const storage = primaryCard(page).getByRole('meter', { name: 'Storage' });
   for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [390, 420], [844, 390], [1024, 768], [1440, 900]]) {
     // Act
     await page.setViewportSize({ width, height });
+    await preview.selectOption('normal');
+    if (testInfo.project.use.hasTouch) await refresh.tap();
+    else await refresh.click();
+    await expect(refresh).toBeEnabled();
+    await expect(storage).toContainText('412 GB');
+    await preview.selectOption('offline');
+    await expect(refresh).toBeDisabled();
+    await expect(storage).toContainText('412 GB');
+    await preview.selectOption('normal');
+    await expect(refresh).toBeEnabled();
+    await expect(storage).toContainText('412 GB');
+    for (const control of [refresh, preview]) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.height, box.width)).toBeGreaterThanOrEqual(44);
+    }
+    await preview.selectOption('lowdisk');
     for (const tile of await page.getByRole('meter', { name: 'Storage' }).all()) {
       await tile.scrollIntoViewIfNeeded();
       // Assert

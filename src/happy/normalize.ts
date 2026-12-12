@@ -245,6 +245,7 @@ export function normalizeMachine(
     ssid: previous?.ssid || '',
     ip: previous?.ip || '',
     latency: previous?.latency ?? null,
+    disk: previous?.disk,
     capturedAt: previous?.capturedAt,
     error: previous?.error,
     homeDir: m.homeDir,
