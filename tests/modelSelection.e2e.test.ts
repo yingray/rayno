@@ -17,7 +17,7 @@ test('Codex fallback choices should reach encrypted messages with their supporte
   const workspace = new LiveWorkspacePage(page);
   const choices = [
     ['GPT-6.2 Sol', 'gpt-6.2-sol', 'Max', 'max'],
-    ['GPT-6.2 Astra', 'gpt-6.2-astra', 'Ultra', 'ultra'],
+    ['GPT-6.3 Astra', 'gpt-6.3-astra', 'Ultra', 'ultra'],
     ['GPT-6.1 Terra', 'gpt-6.1-terra', 'Max', 'max'],
     ['GPT-6 Luna', 'gpt-6-luna', 'Max', 'max'],
   ];
@@ -99,7 +99,7 @@ test('model and effort picks should persist and reach encrypted messages with th
   expect(server.spawns).toEqual([]);
 });
 
-for (const [label, model] of [['GPT-6.2 Sol', 'gpt-6.2-sol'], ['GPT-6.2 Astra', 'gpt-6.2-astra'], ['GPT-6.1 Terra', 'gpt-6.1-terra']]) {
+for (const [label, model] of [['GPT-6.2 Sol', 'gpt-6.2-sol'], ['GPT-6.3 Astra', 'gpt-6.3-astra'], ['GPT-6.1 Terra', 'gpt-6.1-terra']]) {
   test(`a new Codex session should apply ${label} and Ultra to both spawn and its first message`, async ({ page }) => {
     // Arrange
     const server = new HappyServer();

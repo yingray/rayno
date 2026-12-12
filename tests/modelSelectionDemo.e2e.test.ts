@@ -9,7 +9,7 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [
     await demo.open();
     // Act / Assert
     await demo.openModelSettings();
-    for (const model of ['GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6.1 Terra']) {
+    for (const model of ['GPT-6.2 Sol', 'GPT-6.3 Astra', 'GPT-6.1 Terra']) {
       await demo.chooseModel(model);
       await demo.chooseEffort('Max');
       await demo.expectSelection(model, 'Max');
@@ -25,13 +25,13 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [
     await page.reload();
     await demo.openModelSettings();
     await demo.expectSelection('GPT-6 Luna', 'Max');
-    await demo.chooseModel('GPT-6.2 Astra');
+    await demo.chooseModel('GPT-6.3 Astra');
     await demo.chooseEffort('Ultra');
     await demo.closeModelSettings();
     await demo.sendExample();
     await page.reload();
     await demo.openModelSettings();
-    await demo.expectSelection('GPT-6.2 Astra', 'Ultra');
+    await demo.expectSelection('GPT-6.3 Astra', 'Ultra');
     await demo.closeModelSettings();
     await demo.expectNoPageOverflow();
   });
@@ -48,9 +48,9 @@ for (const existingDemo of [false, true]) {
       const saved = JSON.parse(localStorage.getItem(key)!);
       if (existingDemo) {
         const demo = saved.sessions.find((session: { id: string }) => session.id === 'model-selection-demo');
-        demo.model = 'gpt-6.1-sol';
+        demo.model = 'gpt-6.2-astra';
         demo.effort = 'max';
-        demo.messages[0].content = '### Try model and effort selection\n\nTry GPT-6.1 Sol.';
+        demo.messages[0].content = '### Try model and effort selection\n\nTry GPT-6.2 Astra.';
         demo.messages.push({ id: 'saved-message', role: 'user', content: 'Keep this message' });
       } else saved.sessions = saved.sessions.filter((session: { id: string }) => session.id !== 'model-selection-demo');
       saved.drafts.untouched = 'Keep this draft';
@@ -71,9 +71,9 @@ for (const existingDemo of [false, true]) {
     expect(restored.sessions.map((session: { id: string }) => session.id)).toEqual(existingDemo ? previous.sessionIds : [...previous.sessionIds, 'model-selection-demo']);
     const modelDemo = restored.sessions.find((session: { id: string }) => session.id === 'model-selection-demo');
     expect(modelDemo.messages[0].content).toContain('GPT-6.2 Sol');
-    expect(modelDemo.messages[0].content).toContain('GPT-6.2 Astra');
+    expect(modelDemo.messages[0].content).toContain('GPT-6.3 Astra');
     if (existingDemo) {
-      expect(modelDemo).toMatchObject({ model: 'gpt-6.1-sol', effort: 'max' });
+      expect(modelDemo).toMatchObject({ model: 'gpt-6.2-astra', effort: 'max' });
       expect(modelDemo.messages).toContainEqual({ id: 'saved-message', role: 'user', content: 'Keep this message' });
     }
     expect(restored.drafts['model-selection-demo']).toBe('Keep this model demo draft');
@@ -82,9 +82,24 @@ for (const existingDemo of [false, true]) {
     expect(restored.preferences).toEqual(previous.preferences);
     expect(restored.modelChoices.Codex).toEqual({ model: 'gpt-6-astra', effort: 'high' });
     await demo.openModelSettings();
+    if (existingDemo) await demo.expectSelection('GPT-6.2 Astra', 'Max');
+    else await expect(demo.modelRadio('GPT-6.2 Astra')).toHaveCount(0);
     await demo.chooseModel('GPT-6.2 Sol');
     await demo.chooseEffort('Max');
     await demo.expectSelection('GPT-6.2 Sol', 'Max');
     await demo.closeModelSettings();
+    if (!existingDemo) {
+      const newSession = page.waitForEvent('popup');
+      await page.getByRole('link', { name: 'New session', exact: true }).click();
+      const claude = new ModelSelectionDemoPage(await newSession);
+      await claude.chooseNewAgent('Claude');
+      await claude.chooseNewModel('Haiku 5.5');
+      await claude.chooseNewEffort('Max');
+      await expect(claude.newModelPicker()).toBeHidden();
+      await claude.taskDescription().fill('Try a Claude model');
+      await claude.startDraft();
+      await claude.openModelSettings();
+      await claude.expectSelection('Haiku 5.5', 'Max');
+    }
   });
 }

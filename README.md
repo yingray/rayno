@@ -90,9 +90,10 @@ The login screen has no default host. For the hosted Happy server, enter `https:
 If you run your own Happy server, it must use HTTPS and allow CORS from the Rayno origin. A server on the same computer can also use `http://127.0.0.1`.
 
 Open `/session/model-selection-demo?demo=1` to try the model and effort picker without a Happy account.
-The Codex fallback catalog includes GPT-6.1 Terra, Max and Ultra for Sol, and Max for Luna.
+The Codex fallback catalog offers GPT-6.2 Sol, GPT-6.3 Astra, GPT-6.1 Terra, and GPT-6 Luna.
+Try Ultra on Astra or Max on Luna. In a demo new session, choose Claude to try Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5.
 Choose a model and effort, send a simulated message, then reload to check that your selection stays.
-Ultra does not start subagents in the demo. A published computer catalog takes precedence over the fallback list.
+A published computer catalog takes precedence over the fallback list.
 
 ## Sign in
 

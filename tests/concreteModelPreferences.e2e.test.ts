@@ -63,8 +63,8 @@ test('phone selectors should support touch, narrow widths, keyboard-height scrol
     await expect(dialog.getByRole('group', { name: 'Agent', exact: true }).getByRole('button')).toHaveCount(2);
     await expect(dialog.getByRole('radio', { name: 'Agent default', exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Codex', exact: true }).click();
-    await dialog.getByRole('radio', { name: 'GPT-6.1 Terra', exact: true }).click();
-    await dialog.getByRole('radio', { name: 'High', exact: true }).click();
+    await dialog.getByRole('radio', { name: 'GPT-6.3 Astra', exact: true }).click();
+    await dialog.getByRole('radio', { name: 'Ultra', exact: true }).click();
     await workspace.expectPickerUsableOnPhone();
     if (width === 320 || width === 844) {
       await dialog.getByRole('button', { name: 'Codex', exact: true }).scrollIntoViewIfNeeded();
@@ -83,6 +83,6 @@ test('phone selectors should support touch, narrow widths, keyboard-height scrol
   await workspace.startDraft();
   // Assert
   await expect(page).toHaveURL(/\/session\/created-session$/);
-  expect(server.spawns[0]).toMatchObject({ agent: 'codex', modelMode: 'gpt-6.1-terra', effortLevel: 'high' });
+  expect(server.spawns[0]).toMatchObject({ agent: 'codex', modelMode: 'gpt-6.3-astra', effortLevel: 'ultra' });
   expect(server.sends).toHaveLength(1);
 });

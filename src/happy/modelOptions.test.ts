@@ -10,7 +10,7 @@ describe('Model and effort selection', () => {
       { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { value: 'claude-haiku-5-5', label: 'Haiku 5.5' },
     ]);
     expect(modelOptions({ flavor: 'codex' })).toEqual([
-      { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }, { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+      { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }, { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
       { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' }, { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
     ]);
   });
@@ -21,12 +21,13 @@ describe('Model and effort selection', () => {
       .toEqual(['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.1']);
     expect(modelOptions({ flavor: 'codex', currentModelCode: 'gpt-6.1-sol' }))
       .toContainEqual({ value: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' });
-    expect(modelOptions({ flavor: 'codex' }, undefined, ['gpt-6-astra']).map((model) => model.label))
-      .toEqual(['GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6.1 Terra', 'GPT-6 Luna', 'GPT-6 Astra']);
+    expect(modelOptions({ flavor: 'codex' }, undefined, ['gpt-6.2-astra', 'gpt-6-astra']).map((model) => model.label))
+      .toEqual(['GPT-6.2 Sol', 'GPT-6.3 Astra', 'GPT-6.1 Terra', 'GPT-6 Luna', 'GPT-6.2 Astra', 'GPT-6 Astra']);
   });
   it('should take Codex efforts from the per-model table and keep unknown models at the shared set', () => {
     // Act / Assert
     expect(effortOptions({ flavor: 'codex' }, 'gpt-6.2-sol')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+    expect(effortOptions({ flavor: 'codex' }, 'gpt-6.3-astra')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
     expect(effortOptions({ flavor: 'codex' }, 'gpt-6.2-astra')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
     expect(effortOptions({ flavor: 'codex' }, 'gpt-6-astra')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
     expect(effortOptions({ flavor: 'codex' }, 'gpt-5.6-terra')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -49,7 +50,7 @@ describe('Model and effort selection', () => {
     expect(effortOptions(metadata, 'gpt-6.1-sol')).toEqual(['medium', 'xhigh', 'max', 'ultra']);
     expect(effortOptions(metadata, 'gpt-6.2-sol')).toEqual(['medium', 'high']);
     expect(defaultEffort(metadata, 'gpt-6.2-sol')).toBe('medium');
-    expect(modelOptions(metadata).map(model => model.value)).not.toContain('gpt-6.2-astra');
+    expect(modelOptions(metadata).map(model => model.value)).not.toContain('gpt-6.3-astra');
   });
   it('should use the reported catalog and keep identical model IDs distinct by provider', () => {
     // Arrange
