@@ -1,6 +1,7 @@
 import type { Agent, Machine, NewSessionDraft, RecentWorkspace, Session } from './types';
 import { sessionActivityAt } from './sessionList';
 import { resolveNewSessionPermission } from '../happy/permissionOptions';
+import { agentFlavor } from '../happy/normalize';
 
 type WorkspaceSource = { machineId?: string | null; path?: string | null; homeDir?: string | null };
 const marker = '/.dev/worktree/';
@@ -20,7 +21,7 @@ export function draftInWorkspace(source: WorkspaceSource, agent: Agent): NewSess
     type: index < 0 ? 'Simple' : 'Worktree',
     worktree: index < 0 ? '' : checkout,
     agent, model: '', effort: null,
-    permissionMode: resolveNewSessionPermission({ flavor: agent.toLowerCase() }, []), prompt: '', handoff: null,
+    permissionMode: resolveNewSessionPermission({ flavor: agentFlavor(agent) }, []), prompt: '', handoff: null,
   };
 }
 

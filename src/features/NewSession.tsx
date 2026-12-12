@@ -21,6 +21,7 @@ import { ATTACHMENT_ACCEPT, pastedFiles, selectedFiles, toAttachment } from '../
 import { DirectoryApprovalError } from '../happy/errors';
 import { FolderApprovalDialog } from './SessionPrompts';
 import { handoffRequestPrompt } from '../happy/handoff';
+import { agentFlavor } from '../happy/normalize';
 
 const NewModelPicker = lazy(() => import('./NewSessionPickers').then((module) => ({ default: module.NewModelPicker })));
 const WorkspacePicker = lazy(() => import('./NewSessionPickers').then((module) => ({ default: module.WorkspacePicker })));
@@ -41,7 +42,7 @@ export function NewSession() {
   const agent = draft.agent === 'Happy Agent' ? lastAgent || 'Claude' : draft.agent;
   const machine = machines.find((item) => item.id === draft.machineId);
   const cliVersion = machine?.cliVersion;
-  const metadata = useMemo(() => ({ ...newSessionCatalog(agent.toLowerCase(), cliVersion), customCodexModel }), [agent, cliVersion, customCodexModel]);
+  const metadata = useMemo(() => ({ ...newSessionCatalog(agentFlavor(agent), cliVersion), customCodexModel }), [agent, cliVersion, customCodexModel]);
   const preferenceKey = modelChoiceKey(agent, draft.machineId);
   const selection = resolveModelChoice(metadata, [
     modelChoices?.[preferenceKey], draft,

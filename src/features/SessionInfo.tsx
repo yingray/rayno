@@ -6,6 +6,7 @@ import type { IconName } from '../components/ui';
 import { useDemo } from '../data/store';
 import { titleOf } from '../data/reducer';
 import { buildHandoffDraft } from '../happy/handoff';
+import { agentFlavor } from '../happy/normalize';
 import type { Session } from '../data/types';
 import styles from './session-info.module.css';
 import { ResumeSession } from './ResumeSession';
@@ -60,10 +61,11 @@ export function SessionInfo({
     title: titleOf(session),
     machineId: session.machineId,
     path: session.path,
-    flavor: metadata?.flavor || (session.agent === 'Happy Agent' ? 'rig' : session.agent.toLowerCase()),
+    flavor: metadata?.flavor || agentFlavor(session.agent),
     homeDir: metadata?.homeDir || machine?.homeDir,
     claudeSessionId: metadata?.claudeSessionId,
     codexThreadId: metadata?.codexThreadId,
+    agyConversationId: metadata?.agyConversationId,
   }, newDraft);
   const facts = [
     { label: 'Path', value: session.path },
@@ -80,7 +82,7 @@ export function SessionInfo({
   ];
   const sessionIds = [
     { label: 'Happy session ID', copy: 'Copy Happy session ID', value: session.id },
-    { label: session.agent === 'Codex' ? 'Codex thread ID' : session.agent === 'Claude' ? 'Claude session ID' : 'Agent session ID',
+    { label: session.agent === 'Codex' ? 'Codex thread ID' : session.agent === 'Claude' ? 'Claude session ID' : session.agent === 'Antigravity' ? 'Antigravity conversation ID' : 'Agent session ID',
       copy: 'Copy agent session ID', value: session.agentSessionId },
   ];
   const bot = !!metadata?.bot;

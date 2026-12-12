@@ -5,7 +5,7 @@ export type PermissionOption = { value: string; label: string; description?: str
 
 // Adapted from the inspected v1 catalogs. Published catalogs own their labels.
 const LABELS: Record<string, string> = {
-  auto: 'Auto', default: 'Default', acceptEdits: 'Edits', plan: 'Plan',
+  auto: 'Auto', default: 'Default', acceptEdits: 'Edits', 'accept-edits': 'Edits', plan: 'Plan',
   bypassPermissions: 'Yolo', 'safe-yolo': 'Workspace', 'read-only': 'Read', yolo: 'Yolo',
 };
 const label = (value: unknown, fallback: string): string =>
@@ -46,8 +46,10 @@ export function permissionOptions(metadata: Json, configured = currentPermission
   if (!options.length && !isRig(metadata)) {
     const codes = metadata.flavor === 'codex'
       ? ['auto', 'safe-yolo', 'read-only', 'yolo', 'default']
-      : !metadata.flavor || metadata.flavor === 'claude'
-        ? ['auto', 'acceptEdits', 'plan', 'bypassPermissions', 'default'] : ['default'];
+      : metadata.flavor === 'agy'
+        ? ['auto', 'accept-edits', 'plan', 'bypassPermissions', 'default']
+        : !metadata.flavor || metadata.flavor === 'claude'
+          ? ['auto', 'acceptEdits', 'plan', 'bypassPermissions', 'default'] : ['default'];
     const autoSupported = !metadata.version || (isWellFormedVersion(metadata.version)
       && compareVersionsWithPrerelease(metadata.version, '1.2.1-beta.2') >= 0);
     options = codes.filter((value) => value !== 'auto' || autoSupported)

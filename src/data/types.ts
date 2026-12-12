@@ -1,6 +1,6 @@
 import type { MarkdownAppearancePreferences } from './markdownAppearance';
 
-export type Agent = 'Claude' | 'Codex' | 'Happy Agent';
+export type Agent = 'Claude' | 'Codex' | 'Antigravity' | 'Happy Agent';
 export type Status = 'idle' | 'running' | 'blocked' | 'offline';
 export type Attachment = { name: string; size: number; type: string; file?: File; ref?: string };
 // A permission reply to a tool call, from the tool result or the completed agent-state request.
@@ -120,6 +120,7 @@ export type UsageWindow = {
 // The plan windows that the agent reports: the weekly window, the 5-hour window, or both.
 export type UsageReading = ({ week: UsageWindow; fiveHour?: UsageWindow } | { week?: undefined; fiveHour: UsageWindow }) & {
   agent: Agent;
+  group?: string;
   capturedAt?: number;
   stale?: boolean;
   machineId?: string;
@@ -177,7 +178,7 @@ export type DemoState = {
   recentWorkspaces?: RecentWorkspace[];
   modelChoices?: Record<string, ModelChoice>;
   permissionChoices?: Record<string, string>;
-  lastAgent?: 'Claude' | 'Codex';
+  lastAgent?: 'Claude' | 'Codex' | 'Antigravity';
 };
 export type Action =
   | { type: 'demoActivity'; id: string; now: number; status: Status; messages: Message[] }

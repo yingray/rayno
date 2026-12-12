@@ -31,7 +31,11 @@ export const record = (value: unknown): Json =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
 export const agentName = (value: unknown): Agent =>
-  value === 'codex' ? 'Codex' : value === 'claude' || !value ? 'Claude' : 'Happy Agent';
+  value === 'codex' ? 'Codex'
+    : value === 'agy' || value === 'antigravity' ? 'Antigravity'
+      : value === 'claude' || !value ? 'Claude' : 'Happy Agent';
+export const agentFlavor = (agent: Agent): string =>
+  agent === 'Happy Agent' ? 'rig' : agent === 'Antigravity' ? 'agy' : agent.toLowerCase();
 export const isRig = (metadata: Json) => metadata.client?.id === 'rig' || metadata.flavor === 'rig';
 // V1 places ended CLI sessions in the archive, even without a lifecycle marker.
 // A disconnected Rig session remains visible until it is explicitly archived.
@@ -182,7 +186,8 @@ export function normalizeSession(
   );
   const pending = pendingPermissions(a).length || pendingCommunications(a).length;
   const providerId = isRig(m) ? undefined : agentName(m.flavor) === 'Codex'
-    ? m.codexThreadId : agentName(m.flavor) === 'Claude' ? m.claudeSessionId : undefined;
+    ? m.codexThreadId : agentName(m.flavor) === 'Antigravity'
+      ? m.agyConversationId : agentName(m.flavor) === 'Claude' ? m.claudeSessionId : undefined;
   return {
     id: wire.id,
     agentSessionId: typeof providerId === 'string' && providerId.trim() ? providerId.trim() : undefined,

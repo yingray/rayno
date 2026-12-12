@@ -220,8 +220,8 @@ export const Avatar = memo(function Avatar({ agent, size = 38, sessionId }: { ag
   const t = useText();
   const avatar = useDemo((store) => store.state.preferences.avatar);
   const planet = avatar === 'planets' && !!sessionId;
-  const mark = <img className={agent !== 'Claude' ? styles.whiteIcon : ''}
-    src={`/icons/${agent === 'Claude' ? 'claude' : agent === 'Codex' ? 'codex' : 'happy'}.png`} alt="" />;
+  const mark = <img className={agent !== 'Claude' && agent !== 'Antigravity' ? styles.whiteIcon : ''}
+    src={agent === 'Antigravity' ? '/icons/antigravity.svg' : `/icons/${agent === 'Claude' ? 'claude' : agent === 'Codex' ? 'codex' : 'happy'}.png`} alt="" />;
   return (
     <span className={styles.avatar} style={{ width: size, height: size }} aria-label={agent}
       data-avatar-style={planet ? 'planets' : avatar === 'initials' ? 'initials' : 'provider'}>

@@ -449,7 +449,7 @@
 
 .agentSection { padding: 4px 2px 2px; }
 .sectionLabel { display: block; color: var(--muted); font-size: 10px; letter-spacing: .07em; margin: 0 0 10px 4px; }
-.agentChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.agentChoices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .agentChoices > button {
   min-width: 0; min-height: 70px; padding: 12px; border-radius: 18px;
   display: flex; align-items: center; gap: 10px; text-align: left;
@@ -458,8 +458,8 @@
 .agentChoices > button:hover { background: #202026; }
 .agentChoices > button[aria-pressed='true'] { border-color: #8160b5; background: linear-gradient(#2a2337, #211c2c); box-shadow: inset 0 1px #ffffff14; }
 .agentChoices button > span:nth-child(2) { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
-.agentChoices strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.agentChoices small { font-size: 10px; color: var(--secondary); white-space: nowrap; }
+.agentChoices strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agentChoices small { font-size: 10px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agentChoices button > span:last-child:not(:nth-child(2)) { color: var(--accent-soft); flex: none; }
 .pickerButton { cursor: pointer; text-align: left; color: var(--text); }
 .pickerButton:hover { border-color: #5c466f; background: #151319; }

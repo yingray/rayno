@@ -283,13 +283,13 @@ export function Monitor() {
             const tone = hot ? '#f87171' : ahead ? '#fb923c' : '#4ade80';
             return (
               <article
-                key={usage.agent + (usage.machineId || '')}
+                key={usage.agent + (usage.machineId || '') + (usage.group || '')}
                 className={`${styles.usageCard} ${scenario === 'stale' || usage.stale ? styles.stale : ''}`}
                 style={{ '--pace-color': tone } as React.CSSProperties}
               >
                 <header>
                   <Avatar agent={usage.agent} size={32} />
-                  <h2>{usage.agent}</h2>
+                  <h2>{usage.group ? `${usage.agent} · ${usage.group}` : usage.agent}</h2>
                   <span className={styles.paceChip}>
                     {usage.stale
                       ? t("Stale reading")

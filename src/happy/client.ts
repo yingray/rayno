@@ -13,6 +13,7 @@ import type {
 import { CLIENT_ID, type Credentials } from './auth';
 import { base64, HappyCrypto, unbase64 } from './crypto';
 import {
+  agentFlavor,
   agentName,
   normalizeMachine,
   normalizeSession,
@@ -1998,7 +1999,7 @@ export class HappyClient implements DemoAdapter {
         if (effort) meta.effort = effort;
         else delete meta.effort;
       }
-      if (attachments.length && isRig(metadata)) throw new Error('Attachments are available for Claude and Codex sessions.');
+      if (attachments.length && isRig(metadata)) throw new Error('Attachments are available for Claude, Codex, and Antigravity sessions.');
       // An older Happy CLI gives only images to the agent. It drops other files and reports no error.
       if (attachments.some(file => !inlineImage(file)) && metadata.capabilities?.fileAttachments !== true)
         throw new Error('The Happy CLI of this session sends only images to the agent. Remove the other files, or update Happy CLI and start a new session.');
@@ -2265,10 +2266,14 @@ export class HappyClient implements DemoAdapter {
   branchUnavailable(id: string, kind: BranchKind = 'fork') {
     const metadata = this.getSession(id).metadata;
     if (kind === 'side' && metadata.isSideChat === true) return 'A side chat cannot start another side chat.';
-    if (isRig(metadata) || metadata.bot || metadata.capabilities?.fork === false || !['claude', 'codex'].includes(metadata.flavor || 'claude'))
+    const flavor = metadata.flavor || 'claude';
+    if (flavor === 'agy' && kind === 'duplicate')
+      return 'Antigravity supports Fork, not Duplicate at an earlier message.';
+    if (isRig(metadata) || metadata.bot || metadata.capabilities?.fork === false || !['claude', 'codex', 'agy'].includes(flavor))
       return kind === 'side' ? SIDE_CHAT_AGENT_LIMIT : 'This agent cannot fork or duplicate conversations.';
     if (!metadata.machineId || !metadata.path) return 'The original computer and workspace are required.';
-    if (!(metadata.flavor === 'codex' ? metadata.codexThreadId : metadata.claudeSessionId))
+    const providerId = flavor === 'codex' ? metadata.codexThreadId : flavor === 'agy' ? metadata.agyConversationId : metadata.claudeSessionId;
+    if (!providerId)
       return 'The original provider conversation ID is unavailable.';
     if (!this.machines.get(metadata.machineId)?.wire.active) return 'Bring the original computer online first.';
     return '';
@@ -2315,7 +2320,12 @@ export class HappyClient implements DemoAdapter {
     if (reason) throw new Error(reason);
     if (kind === 'duplicate' && !point) throw new Error('Choose a message to duplicate from.');
     const metadata = this.getSession(id).metadata;
-    const machineId = metadata.machineId, directory = metadata.path, codex = metadata.flavor === 'codex';
+    const machineId = metadata.machineId, directory = metadata.path;
+    const flavor = metadata.flavor === 'codex' ? 'codex' : metadata.flavor === 'agy' ? 'agy' : 'claude';
+    const codex = flavor === 'codex', agy = flavor === 'agy';
+    const idField = codex ? 'codexThreadId' : agy ? 'agyConversationId' : 'claudeSessionId';
+    const newIdField = codex ? 'newCodexThreadId' : agy ? 'newAgyConversationId' : 'newClaudeSessionId';
+    const resumeField = codex ? 'resumeCodexThreadId' : agy ? 'resumeAgyConversationId' : 'resumeClaudeSessionId';
     const choice = resolveModelChoice(metadata, [options]);
     if (!choice.model) throw new Error('No model is available for this session.');
     const permissionMode = resolveNewSessionPermission(metadata, [options.permissionMode, currentPermission(metadata)]);
@@ -2327,21 +2337,22 @@ export class HappyClient implements DemoAdapter {
       if (pending.copyUnknown) throw new Error('The previous copy has no confirmation. Check your sessions before you retry.');
       pending = { copyUnknown: true, model: choice.model, effort: choice.effort, permissionMode };
       save();
-      const params: Json = { directory, [codex ? 'codexThreadId' : 'claudeSessionId']: codex ? metadata.codexThreadId : metadata.claudeSessionId };
+      const params: Json = { directory, [idField]: metadata[idField] };
       if (kind === 'duplicate') params[codex ? 'cutAfterItemId' : 'cutAfterUuid'] = point;
       const copy = kind === 'duplicate' ? 'duplicate' : 'fork';
-      const result = await this.rpc(machineId, codex ? `codex-${copy}-thread` : `claude-${copy}-session`, params, true);
+      const rpcMethod = codex ? `codex-${copy}-thread` : agy ? 'agy-fork-session' : `claude-${copy}-session`;
+      const result = await this.rpc(machineId, rpcMethod, params, true);
       if (result.type !== 'success') {
         sessionStorage.removeItem(storageKey);
         throw new Error(result.errorMessage || 'This Happy CLI could not copy the conversation.');
       }
-      pending.providerId = result[codex ? 'newCodexThreadId' : 'newClaudeSessionId'];
+      pending.providerId = result[newIdField];
       if (typeof pending.providerId !== 'string' || !pending.providerId) throw new Error('The agent did not return the copied conversation ID. Check your sessions before you retry.');
       pending.copyUnknown = false; save();
     }
     if (pending.spawnUnknown && !pending.sessionId) {
       await this.refresh();
-      const found = [...this.sessions.values()].find(source => source.metadata.parentSessionId === id && source.metadata[codex ? 'codexThreadId' : 'claudeSessionId'] === pending.providerId);
+      const found = [...this.sessions.values()].find(source => source.metadata.parentSessionId === id && source.metadata[idField] === pending.providerId);
       if (!found) throw new Error('The new session has no confirmation. Check the session list before you retry.');
       pending.sessionId = found.wire.id; save();
     }
@@ -2353,8 +2364,8 @@ export class HappyClient implements DemoAdapter {
       if (this.branchUnavailable(id, kind) || this.getSession(id).metadata.machineId !== machineId) throw new Error('The original computer is no longer available.');
       pending.spawnUnknown = true; save();
       const result = await this.rpc(machineId, 'spawn-happy-session', {
-        type: 'spawn-in-directory', directory, agent: codex ? 'codex' : 'claude', approvedNewDirectoryCreation,
-        [codex ? 'resumeCodexThreadId' : 'resumeClaudeSessionId']: pending.providerId,
+        type: 'spawn-in-directory', directory, agent: flavor, approvedNewDirectoryCreation,
+        [resumeField]: pending.providerId,
         parentSessionId: id, modelMode: pending.model, permissionMode: pending.permissionMode,
         ...(pending.effort ? { effortLevel: pending.effort } : {}), ...(kind === 'side' ? { isSideChat: true } : {}),
       }, true);
@@ -2426,6 +2437,7 @@ export class HappyClient implements DemoAdapter {
     const request = pendingPermissions(sessionSource.agentState).find(request => request.id === requestId);
     if (!request) throw new Error('This request is no longer pending.');
     const codex = sessionSource.metadata.flavor === 'codex';
+    const agy = sessionSource.metadata.flavor === 'agy';
     const args = record(request.arguments);
     const tool = request.tool === 'Bash' && typeof args.command === 'string' ? `Bash(${args.command})` : request.tool;
     // A plain plan approval puts Claude in default mode; return to the mode from before plan instead.
@@ -2440,8 +2452,8 @@ export class HappyClient implements DemoAdapter {
     }
     await this.rpc(id, 'permission', {
       id: requestId, approved,
-      decision: approved ? sessionScope && codex ? 'approved_for_session' : 'approved' : 'denied',
-      ...(approved && sessionScope && !codex && allowsSessionScope(request.tool) ? { allowTools: [tool] } : {}),
+      decision: approved ? sessionScope && (codex || agy) ? 'approved_for_session' : 'approved' : 'denied',
+      ...(approved && sessionScope && !codex && !agy && allowsSessionScope(request.tool) ? { allowTools: [tool] } : {}),
       ...(mode ? { mode } : {}),
       ...(updatedInput ? { updatedInput } : {}),
     });
@@ -2508,7 +2520,7 @@ export class HappyClient implements DemoAdapter {
     if (!this.socket?.connected) throw new Error('Reconnect before you start a session.');
     const machine = this.machines.get(draft.machineId);
     if (!machine?.wire.active) throw new Error('Choose an online computer.');
-    const agent = draft.agent === 'Happy Agent' ? 'rig' : draft.agent.toLowerCase();
+    const agent = agentFlavor(draft.agent);
     const catalog = agent === 'rig' ? { ...machine.metadata, flavor: 'rig', client: { id: 'rig' } }
       : { ...newSessionCatalog(agent, machine.metadata.happyCliVersion), ...(agent === 'codex' ? { customCodexModel: draft.model } : {}) };
     if (!permissionOptions(catalog).some((option) => option.value === draft.permissionMode && !option.disabled))
@@ -2706,7 +2718,7 @@ export class HappyClient implements DemoAdapter {
     const errors: string[] = [];
     // Retain failed/offline readings as stale. Never write usage into v1's shared store.
     const readings = new Map(this.snapshot.usage.map((reading) => [
-      `${reading.machineId}:${reading.agent}`, { ...reading, stale: true },
+      `${reading.machineId}:${reading.agent}:${reading.group || ''}`, { ...reading, stale: true },
     ]));
     for (const machine of machines) {
       try {
@@ -2714,8 +2726,8 @@ export class HappyClient implements DemoAdapter {
         const parsed = parseManualUsage(result.stdout);
         for (const item of parsed.usages) {
           const reading = planUsage(agentName(item.agent), item.windows, item.capturedAt);
-          if (reading) readings.set(`${machine.id}:${reading.agent}`, {
-            ...reading, stale: !!reading.stale, machineId: machine.id, machineName: machine.name,
+          if (reading) readings.set(`${machine.id}:${reading.agent}:${item.group || ''}`, {
+            ...reading, ...(item.group ? { group: item.group } : {}), stale: !!reading.stale, machineId: machine.id, machineName: machine.name,
           });
         }
         errors.push(

@@ -1,4 +1,5 @@
 import { defaultNewDraft, defaultPreferences } from './defaults';
+import { agentFlavor } from '../happy/normalize';
 import type { Action, DemoState, NewSessionDraft, Session } from './types';
 import { rememberWorkspace } from './workspaces';
 import { shallowEqual } from './subscriptions';
@@ -38,7 +39,7 @@ export function demoReducer(state: DemoState, action: Action): DemoState {
     return { ...state, recentWorkspaces: rememberWorkspace(state.recentWorkspaces, action.value) };
   if (action.type === 'rememberModel')
     return { ...state, modelChoices: { ...state.modelChoices, [action.key]: action.value },
-      ...(['Claude', 'Codex'].includes(action.key) ? { lastAgent: action.key as 'Claude' | 'Codex' } : {}),
+      ...(['Claude', 'Codex', 'Antigravity'].includes(action.key) ? { lastAgent: action.key as 'Claude' | 'Codex' | 'Antigravity' } : {}),
     };
   if (action.type === 'rememberPermission')
     return { ...state, permissionChoices: { ...state.permissionChoices, [action.key]: action.value } };
@@ -130,7 +131,7 @@ function validSession(value: unknown): value is Session {
   )
     return false;
   if (
-    !['Claude', 'Codex', 'Happy Agent'].includes(String(value.agent)) ||
+    !['Claude', 'Codex', 'Antigravity', 'Happy Agent'].includes(String(value.agent)) ||
     !['idle', 'running', 'blocked', 'offline'].includes(String(value.status))
   )
     return false;
@@ -226,7 +227,7 @@ export function restoreState(raw: string | null, fallback: DemoState): DemoState
         if (typeof parsed.newDraft[key] === 'string') draft[key] = parsed.newDraft[key];
       if (parsed.newDraft.effort === null || typeof parsed.newDraft.effort === 'string')
         draft.effort = parsed.newDraft.effort;
-      if (['Claude', 'Codex', 'Happy Agent'].includes(String(parsed.newDraft.agent)))
+      if (['Claude', 'Codex', 'Antigravity', 'Happy Agent'].includes(String(parsed.newDraft.agent)))
         draft.agent = parsed.newDraft.agent as typeof draft.agent;
       if (parsed.newDraft.type === 'Simple' || parsed.newDraft.type === 'Worktree')
         draft.type = parsed.newDraft.type;
@@ -234,7 +235,7 @@ export function restoreState(raw: string | null, fallback: DemoState): DemoState
       if (record(handoff) && typeof handoff.sessionId === 'string' && typeof handoff.title === 'string' && typeof handoff.prompt === 'string')
         draft.handoff = { sessionId: handoff.sessionId, title: handoff.title, prompt: handoff.prompt };
     }
-    draft.permissionMode = resolveNewSessionPermission({ flavor: draft.agent.toLowerCase() }, [draft.permissionMode]);
+    draft.permissionMode = resolveNewSessionPermission({ flavor: agentFlavor(draft.agent) }, [draft.permissionMode]);
     return {
       version: 1,
       sessions: parsed.sessions.map((session) => ({
@@ -244,7 +245,7 @@ export function restoreState(raw: string | null, fallback: DemoState): DemoState
       preferences,
       drafts,
       newDraft: draft,
-      lastAgent: parsed.lastAgent === 'Claude' || parsed.lastAgent === 'Codex' ? parsed.lastAgent : undefined,
+      lastAgent: parsed.lastAgent === 'Claude' || parsed.lastAgent === 'Codex' || parsed.lastAgent === 'Antigravity' ? parsed.lastAgent : undefined,
       modelChoices: record(parsed.modelChoices) ? Object.fromEntries(Object.entries(parsed.modelChoices).flatMap(([key, value]) =>
         record(value) && typeof value.model === 'string' && (typeof value.effort === 'string' || value.effort === null)
           ? [[key, { model: value.model, effort: value.effort }]] : [],

@@ -26,6 +26,7 @@ import { createReplyNavigatorDemo, replyNavigatorDemoId } from './replyNavigator
 import { createWorkspaceLoadingDemo, workspaceLoadingDemoId } from './workspaceLoadingDemo';
 import { createChatScrollDemo, chatScrollDemoId } from './chatScrollDemo';
 import { createModelSelectionDemo, modelSelectionDemoId } from './modelSelectionDemo';
+import { createAntigravityDemo, antigravityDemoId } from './antigravityDemo';
 import { createVisualizationDemo, visualizationDemoId } from './visualizationDemo';
 import { createCopyRequestDemo, copyRequestDemoId } from './copyRequestDemo';
 import { createSyncStatusDemo, initialSyncDemo, syncDemoStep, syncStatusDemoId, syncStatusDemoUpdate, type SyncDemoStep } from './syncStatusDemo';
@@ -151,6 +152,12 @@ export function DemoProvider({
       // Older saved demo data gets the file attachment example, too.
       if (!restored.sessions.some(session => session.id === fileDemoId))
         restored.sessions = [...restored.sessions, fileDemo];
+      const agyDemo = createAntigravityDemo();
+      const savedAgyDemo = restored.sessions.find(session => session.id === antigravityDemoId);
+      if (!savedAgyDemo) restored.sessions = [...restored.sessions, agyDemo];
+      else savedAgyDemo.messages = savedAgyDemo.messages.map(message =>
+        message.id === agyDemo.messages[0].id && message.role === 'assistant'
+          ? { ...message, content: agyDemo.messages[0].content } : message);
       if (window.location.pathname === `/session/${invocationDemoId}`
         && !restored.sessions.some(session => session.id === invocationDemoId)) {
         return { ...restored, sessions: [...restored.sessions, createInvocationDemo()] };

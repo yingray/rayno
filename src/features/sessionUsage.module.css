@@ -93,22 +93,23 @@
 .details .error { color: var(--orange); overflow-wrap: anywhere; }
 .details .note { color: var(--muted); margin: 14px 0 8px; }
 @media (max-width: 767px) {
-  .usage { position: absolute; left: 37px; right: 37px; bottom: var(--mobile-usage-bottom); z-index: 10; }
+  .usage { position: absolute; left: 24px; right: 24px; bottom: var(--mobile-usage-bottom); z-index: 10; }
   .capsule {
     height: 44px;
-    padding: 0 14px;
+    padding: 0 12px;
     background: linear-gradient(#202026, #18181c);
     border-color: var(--border-control);
     box-shadow: inset 0 1px #ffffff17, 0 18px 36px -12px #000;
-    gap: 14px;
+    gap: 10px;
   }
-  .agent { font-size: 13px; gap: 8px; }
+  .agent { font-size: 12px; gap: 6px; }
   .details { max-height: calc(100dvh - var(--mobile-usage-bottom) - 68px - env(safe-area-inset-top)); }
 }
 @media (max-width: 359px) {
-  .usage { left: 20px; right: 20px; }
-  .capsule { gap: 9px; padding-inline: 12px; }
-  .agent { gap: 5px; font-size: 12px; }
+  .usage { left: 12px; right: 12px; }
+  .capsule { gap: 6px; padding-inline: 10px; }
+  .agent { gap: 4px; font-size: 11px; }
+  .agentIcon { width: 16px; height: 16px; }
 }
 
 .agentIcon { width: 20px; height: 20px; object-fit: contain; flex: none; }

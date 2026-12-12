@@ -7,7 +7,7 @@ import { useDemo } from '../data/store';
 import type { Agent, UsageReading, UsageWindow } from '../data/types';
 import styles from './sessionUsage.module.css';
 
-const agents: Agent[] = ['Claude', 'Codex'];
+const baseAgents: Agent[] = ['Claude', 'Codex'];
 // The compact summary shows the weekly window. A provider without one shows its 5-hour window, as Happy's usage popup does.
 const mainWindow = (reading: UsageReading) => reading.week ?? reading.fiveHour;
 const mainLabel = (reading: UsageReading) => (reading.week ? 'weekly' : '5-hour');
@@ -16,12 +16,15 @@ export const SessionUsage = memo(function SessionUsage() {
   const t = useText();
   const location = useLocation();
   const sessionId = location.pathname.split('/')[2];
-  const { mode, usage, live, usageLoading, usageErrors, connection, machines, agent, machineId, adapter } = useDemo((store) => {
+  const { mode, usage, live, usageLoading, usageErrors, connection, machines, agent, machineId, adapter, hasAgySession } = useDemo((store) => {
     const session = store.state.sessions.find((item) => item.id === sessionId);
     return { mode: store.mode, usage: store.usage, live: store.live, usageLoading: store.snapshot?.usageLoading,
       usageErrors: store.snapshot?.usageErrors, connection: store.snapshot?.connection,
-      machines: store.machines, agent: session?.agent, machineId: session?.machineId, adapter: store.adapter };
+      machines: store.machines, agent: session?.agent, machineId: session?.machineId, adapter: store.adapter,
+      hasAgySession: store.state.sessions.some((item) => item.agent === 'Antigravity') };
   });
+  const agents: Agent[] = mode === 'demo' || hasAgySession || usage.some((reading) => reading.agent === 'Antigravity')
+    ? [...baseAgents, 'Antigravity'] : baseAgents;
   const navigate = useNavigate();
   const now = useMinuteNow();
   const [open, setOpen] = useState(false);
@@ -66,7 +69,9 @@ export const SessionUsage = memo(function SessionUsage() {
   function latest(agent: Agent) {
     return usage.filter((reading) => reading.agent === agent).sort((a, b) =>
       Number(b.machineId === machineId) - Number(a.machineId === machineId) ||
-      Number(!!stale(a)) - Number(!!stale(b)) || (b.capturedAt || 0) - (a.capturedAt || 0),
+      Number(!!stale(a)) - Number(!!stale(b)) ||
+      mainWindow(b).usedPercent - mainWindow(a).usedPercent ||
+      (b.capturedAt || 0) - (a.capturedAt || 0),
     )[0];
   }
   function bar(reading: UsageReading, window: UsageWindow = mainWindow(reading), label = mainLabel(reading)) {
@@ -111,8 +116,8 @@ export const SessionUsage = memo(function SessionUsage() {
           {agents.map((agent) => {
             const readings = usage.filter((reading) => reading.agent === agent);
             return readings.length ? readings.map((reading) => (
-              <div className={styles.reading} key={`${agent}:${reading.machineId || ''}`}>
-                <div><strong>{agent}</strong><span>{reading.machineName || (mode === 'demo' ? 'Demo' : 'Computer not reported')}</span></div>
+              <div className={styles.reading} key={`${agent}:${reading.machineId || ''}:${reading.group || ''}`}>
+                <div><strong>{reading.group ? `${agent} · ${reading.group}` : agent}</strong><span>{reading.machineName || (mode === 'demo' ? 'Demo' : 'Computer not reported')}</span></div>
                 {reading.fiveHour && windowRow(reading, reading.fiveHour, '5-hour limit', '5-hour')}
                 {reading.week && windowRow(reading, reading.week, 'Weekly limit', 'weekly')}
                 <p>{stale(reading) ? t("Stale reading · ") : ''}{mode === 'demo' ? t("Simulated data") : reading.capturedAt ? `Read ${new Date(reading.capturedAt).toLocaleString()}` : t("Not read yet")}</p>
@@ -136,7 +141,7 @@ export const SessionUsage = memo(function SessionUsage() {
           return (
             <span className={`${styles.agent} ${reading && stale(reading) ? styles.stale : ''} ${agent && agent !== currentAgent ? styles.secondary : ''}`}
               key={currentAgent} title={reading ? `${currentAgent} · ${reading.machineName || 'Demo'} · ${summary}${stale(reading) ? ' · stale' : ''}` : `${currentAgent} · No usage reported`}>
-              <img className={styles.agentIcon} src={`/icons/${currentAgent === 'Claude' ? 'claude' : 'codex'}.png`} alt={currentAgent} />
+              <img className={styles.agentIcon} src={currentAgent === 'Antigravity' ? '/icons/antigravity.svg' : `/icons/${currentAgent === 'Claude' ? 'claude' : 'codex'}.png`} alt={currentAgent} />
               {reading ? bar(reading) : <span className={styles.bar}><span className={styles.track} /></span>}
               <b style={{ color: reading ? tone(reading) || undefined : undefined }}>{main ? `${main.usedPercent}%` : '—'}</b>
               {reading && !reading.week && <small className={styles.window5h} aria-hidden="true">{t("5h")}</small>}

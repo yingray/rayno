@@ -12,6 +12,7 @@ import styles from './chatSessionMenu.module.css';
 import chatStyles from './chat.module.css';
 import { needsSessionResume } from '../happy/resume';
 import { buildHandoffDraft } from '../happy/handoff';
+import { agentFlavor } from '../happy/normalize';
 import { draftInWorkspace } from '../data/workspaces';
 import { togglePinnedSession } from '../data/sessionList';
 import { archiveAction, countOpenSideChats, hasUnreadSideChats, leaveRoute, showSideChatEntry } from '../data/sideChats';
@@ -56,14 +57,15 @@ export function ChatSessionMenu({ session, settings, anchor, expanded, onExpande
   const id = useId();
   const disconnected = mode === 'live' && (connection !== 'connected' || !!offline);
   const leave = leaveRoute(session, parentKnown);
-  const branchReason = live ? live.branchUnavailable(session.id) : '';
+  const branchReason = live ? live.branchUnavailable(session.id, 'fork') : '';
+  const showDuplicate = session.agent !== 'Antigravity';
   const ended = mode === 'live' && needsSessionResume(session);
   const recoveryReason = ended ? live?.resumeUnavailable(session.id) : '';
   const archiveLabel = archiveAction(session, ended);
   const source = { sessionId: session.id, title: titleOf(session), machineId: session.machineId, path: session.path,
     homeDir: metadata?.homeDir || machine?.homeDir,
-    flavor: metadata?.flavor || (session.agent === 'Happy Agent' ? 'rig' : session.agent.toLowerCase()),
-    claudeSessionId: metadata?.claudeSessionId, codexThreadId: metadata?.codexThreadId,
+    flavor: metadata?.flavor || agentFlavor(session.agent),
+    claudeSessionId: metadata?.claudeSessionId, codexThreadId: metadata?.codexThreadId, agyConversationId: metadata?.agyConversationId,
   };
   const handoff = buildHandoffDraft(source, newDraft);
   const workspaceDraft = draftInWorkspace(source, session.agent === 'Happy Agent' ? 'Claude' : session.agent);
@@ -184,8 +186,8 @@ export function ChatSessionMenu({ session, settings, anchor, expanded, onExpande
         if (!handoff) return;
         dispatch({ type: 'newDraft', value: handoff }); close(false); navigate('/new');
       }}><Icon name="swapHorizontalOutline" />{t("Hand Off")}</button>
-      <button role="menuitem" disabled={busy || disconnected || !!branchReason || !machine?.online}
-        onClick={() => { close(); setDuplicate(true); }}><Icon name="copyOutline" />{t("Duplicate")}</button>
+      {showDuplicate && <button role="menuitem" disabled={busy || disconnected || !!branchReason || !machine?.online}
+        onClick={() => { close(); setDuplicate(true); }}><Icon name="copyOutline" />{t("Duplicate")}</button>}
       <button role="menuitem" disabled={busy || disconnected || !!branchReason || !machine?.online}
         onClick={() => void run(() => branch('fork'))}><Icon name="gitBranchOutline" />{busy ? t("Wait…") : t("Fork")}</button>
       {branchReason && <p className={styles.reason}>{branchReason}</p>}

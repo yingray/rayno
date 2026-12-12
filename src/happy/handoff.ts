@@ -11,6 +11,7 @@ export type HandoffSource = {
   homeDir?: string | null;
   claudeSessionId?: string;
   codexThreadId?: string;
+  agyConversationId?: string;
 };
 
 const agentNames: Record<string, string> = {
@@ -41,7 +42,7 @@ export function handoffRequestPrompt(prompt: string, handoff?: HandoffContext | 
 }
 
 export function defaultHandoffAgent(flavor?: string | null): Agent | null {
-  return flavor === 'claude' ? 'Codex' : flavor === 'codex' ? 'Claude' : null;
+  return flavor === 'claude' ? 'Codex' : flavor === 'codex' ? 'Claude' : flavor === 'agy' ? 'Claude' : null;
 }
 
 export function buildHandoffDraft(source: HandoffSource, current: NewSessionDraft): NewSessionDraft | null {

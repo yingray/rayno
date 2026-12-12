@@ -11,7 +11,8 @@
  * - Codex: a short-lived `codex app-server` and `account/rateLimits/read`.
  */
 type AgentUsage = {
-  agent: 'claude' | 'codex';
+  agent: 'claude' | 'codex' | 'agy';
+  group?: string;
   capturedAt: number;
   windows: UsageLimitWindowLike[];
 };
@@ -85,12 +86,41 @@ function readCodex() {
     });
 }
 
+function readAgy() {
+    return new Promise((resolve, reject) => {
+        const home = process.env.HOME || '';
+        const candidates = [process.env.HAPPY_AGY_PATH, 'agy', home ? home + '/.local/bin/agy' : ''].filter(Boolean);
+        let idx = 0;
+        const attempt = () => {
+            if (idx >= candidates.length) return reject(new Error('agy is not installed'));
+            const bin = candidates[idx++];
+            const child = spawn(bin, ['usage', '--json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+            let out = '';
+            let errOut = '';
+            child.stdout.on('data', (chunk) => { out += chunk; });
+            child.stderr.on('data', (chunk) => { errOut += chunk; });
+            child.on('error', (error) => {
+                if (error && error.code === 'ENOENT') return attempt();
+                reject(error);
+            });
+            child.on('close', (code) => {
+                if (code !== 0) return reject(new Error(errOut.trim() || ('agy exited with code ' + code)));
+                const line = out.trim().split('\n').reverse().find((c) => c.startsWith('{'));
+                if (!line) return reject(new Error('No JSON output from agy usage'));
+                try { resolve(JSON.parse(line)); } catch (e) { reject(e); }
+            });
+        };
+        attempt();
+    });
+}
+
 const settle = (promise) => promise.then((data) => ({ ok: true, data }), (error) => ({ ok: false, error: String(error && error.message || error) }));
-const [claude, codex] = await Promise.all([
+const [claude, codex, agy] = await Promise.all([
     settle(limit(readClaude(), 30000, 'Claude')),
     settle(limit(readCodex(), 20000, 'Codex')),
+    settle(limit(readAgy(), 20000, 'Antigravity')),
 ]);
-process.stdout.write(JSON.stringify({ capturedAt: Date.now(), claude, codex }) + '\n');
+process.stdout.write(JSON.stringify({ capturedAt: Date.now(), claude, codex, agy }) + '\n');
 process.exit(0);
 `;
 
@@ -122,7 +152,7 @@ export type ManualUsageResult = {
   capturedAt: number;
   usages: AgentUsage[];
   /** Agents that could not be read, with the reason. */
-  errors: { agent: 'claude' | 'codex'; message: string }[];
+  errors: { agent: 'claude' | 'codex' | 'agy'; message: string }[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -192,6 +222,38 @@ export function codexWindows(result: unknown): UsageLimitWindowLike[] {
   return windows;
 }
 
+/** `agy usage --json`: returns one group entry per bucket group (`Gemini Models`, `Claude and GPT models`). */
+export function agyGroups(result: unknown): { group: string; windows: UsageLimitWindowLike[] }[] {
+  if (!isRecord(result)) return [];
+  const command = isRecord(result.command) ? result.command : null;
+  const data = command && isRecord(command.data) ? command.data : isRecord(result.data) ? result.data : result;
+  const groups = Array.isArray(data.groups) ? data.groups : [];
+  const parsed: { group: string; windows: UsageLimitWindowLike[] }[] = [];
+  for (const entry of groups) {
+    if (!isRecord(entry) || !Array.isArray(entry.buckets)) continue;
+    const group = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : 'Antigravity';
+    const windows: UsageLimitWindowLike[] = [];
+    for (const bucket of entry.buckets) {
+      if (!isRecord(bucket)) continue;
+      const id = bucket.window === 'weekly' ? 'seven_day' : bucket.window === '5h' ? 'five_hour' : null;
+      if (!id) continue;
+      const remaining = typeof bucket.remaining_fraction === 'number' && Number.isFinite(bucket.remaining_fraction)
+        ? Math.min(1, Math.max(0, bucket.remaining_fraction))
+        : null;
+      const utilization = remaining === null ? null : clampPercent(Math.round((1 - remaining) * 100));
+      const resetsAt = typeof bucket.reset_time === 'string' && bucket.reset_time ? Date.parse(bucket.reset_time) : NaN;
+      windows.push({
+        id,
+        utilization,
+        resetsAt: Number.isFinite(resetsAt) ? resetsAt : null,
+        status: statusFor(utilization),
+      });
+    }
+    if (windows.length > 0) parsed.push({ group, windows });
+  }
+  return parsed;
+}
+
 export function parseManualUsage(stdout: string): ManualUsageResult {
   const line = stdout
     .trim()
@@ -203,6 +265,7 @@ export function parseManualUsage(stdout: string): ManualUsageResult {
     capturedAt?: unknown;
     claude?: { ok: boolean; data?: unknown; error?: string };
     codex?: { ok: boolean; data?: unknown; error?: string };
+    agy?: { ok: boolean; data?: unknown; error?: string };
   };
   const capturedAt = typeof raw.capturedAt === 'number' ? raw.capturedAt : Date.now();
   const result: ManualUsageResult = { capturedAt, usages: [], errors: [] };
@@ -218,6 +281,16 @@ export function parseManualUsage(stdout: string): ManualUsageResult {
     }
     const windows = getUsageLimitRows({ capturedAt, windows: toWindows(answer.data) });
     if (windows.length > 0) result.usages.push({ agent, capturedAt, windows });
+  }
+  if (raw.agy) {
+    if (!raw.agy.ok) {
+      result.errors.push({ agent: 'agy', message: raw.agy.error ?? 'Unknown error' });
+    } else {
+      for (const entry of agyGroups(raw.agy.data)) {
+        const windows = getUsageLimitRows({ capturedAt, windows: entry.windows });
+        if (windows.length > 0) result.usages.push({ agent: 'agy', group: entry.group, capturedAt, windows });
+      }
+    }
   }
   return result;
 }

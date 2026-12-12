@@ -5,7 +5,7 @@ import { Avatar, Button, copyText, Dialog, Empty, Icon, Spinner } from '../compo
 import { WorkspaceTag } from '../components/WorkspaceTag';
 import { useDemo } from '../data/store';
 import { modelOptions, effortOptions, effortLabel, canSelectModel } from '../happy/modelOptions';
-import { currentPermission, pendingCommunications, pendingPermissions, type Json } from '../happy/normalize';
+import { agentFlavor, currentPermission, pendingCommunications, pendingPermissions, type Json } from '../happy/normalize';
 import { permissionOptions, permissionLabel, canSelectPermission } from '../happy/permissionOptions';
 import { messageError } from '../happy/errors';
 import { titleOf } from '../data/reducer';
@@ -123,7 +123,7 @@ export const Chat = memo(function Chat({
   // A held Happy Agent answer does not answer its options yet. Keep the chosen options disabled until a rejection.
   const [answeredIds, setAnsweredIds] = useState<ReadonlySet<string>>(() => new Set());
   const metadata: Json = useMemo(() => ({ ...(mode === 'live' ? liveMetadata || {}
-    : { flavor: session.agent === 'Happy Agent' ? 'rig' : session.agent.toLowerCase() }), customCodexModel: preferences.customCodexModel }), [mode, liveMetadata, session.agent, preferences.customCodexModel]);
+    : { flavor: agentFlavor(session.agent) }), customCodexModel: preferences.customCodexModel }), [mode, liveMetadata, session.agent, preferences.customCodexModel]);
   const location = useLocation();
   const navigate = useNavigate();
   const modesKey = `composerModes.${session.id}`;

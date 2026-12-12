@@ -42,6 +42,39 @@ const CODEX_EFFORTS_BY_MODEL: Record<string, readonly string[]> = {
   'gpt-5.6-luna': ['low', 'medium', 'high', 'xhigh', 'max'],
 };
 const CODEX_EFFORTS_FALLBACK = ['low', 'medium', 'high', 'xhigh'] as const;
+// Antigravity (`agy acp`) configOptions checked on 2026-12-12. Daemon/ACP catalogs take precedence.
+const AGY_MODELS = [
+  ['gemini-4-neon', 'Gemini 4 Neon'],
+  ['gemini-4-carbon', 'Gemini 4 Carbon'],
+  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'],
+  ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'],
+  ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
+  ['claude-opus-5-5', 'Claude Opus 5.5'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+];
+const RETIRED_AGY_MODELS = [
+  ['Gemini 4 Neon', 'Gemini 4 Neon'],
+  ['Gemini 4 Carbon', 'Gemini 4 Carbon'],
+  ['Gemini 4 Hydrogen', 'Gemini 4 Hydrogen'],
+  ['Gemini 4 Argon', 'Gemini 4 Argon'],
+  ['Gemini 3.8 Flash', 'Gemini 3.8 Flash'],
+];
+const AGY_EFFORTS_BY_MODEL: Record<string, readonly string[]> = {
+  'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-4-carbon': ['low', 'medium', 'high'],
+  'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-pro-orchestrator-neon': [],
+  'gemini-pro-orchestrator': [],
+  'gemini-pro-orchestrator-argon': [],
+  'claude-opus-5-5': ['low', 'medium', 'high'],
+  'claude-sonnet-5-5': ['low', 'medium', 'high'],
+  'Gemini 4 Neon': ['low', 'medium', 'high', 'xhigh'],
+  'Gemini 4 Carbon': ['low', 'medium', 'high'],
+  'Gemini 4 Hydrogen': ['low', 'medium', 'high', 'xhigh'],
+  'Gemini 4 Argon': ['low', 'medium', 'high'],
+  'Gemini 3.8 Flash': ['low', 'medium', 'high'],
+};
 const strings = (value: unknown): string[] => Array.isArray(value)
   ? [...new Set(value.filter((item): item is string => typeof item === 'string' && !!item))]
   : [];
@@ -73,6 +106,7 @@ export function modelOptions(metadata: Json, configured = currentModel(metadata)
     });
   if (!options.length && !rig) {
     const [catalog, retired] = metadata.flavor === 'codex' ? [CODEX_MODELS, RETIRED_CODEX_MODELS]
+      : metadata.flavor === 'agy' ? [AGY_MODELS, RETIRED_AGY_MODELS]
       : !metadata.flavor || metadata.flavor === 'claude' ? [CLAUDE_MODELS, RETIRED_CLAUDE_MODELS] : [[], []];
     options = [...catalog, ...retired.filter(([value]) => value === configured || inUse.includes(value))]
       .map(([value, label]) => ({ value, label }));
@@ -96,6 +130,11 @@ export function effortOptions(metadata: Json, model: string): string[] {
   if (isRig(metadata)) {
     const levels = strings(metadata.reasoning?.levels);
     return levels.length ? levels : strings(metadata.thoughtLevels?.map((level: Json) => level.code));
+  }
+  if (metadata.flavor === 'agy') {
+    if (model in AGY_EFFORTS_BY_MODEL) return [...AGY_EFFORTS_BY_MODEL[model]];
+    const published = strings(metadata.thoughtLevels?.map((level: Json) => level.code));
+    return published.length ? published : ['low', 'medium', 'high'];
   }
   if (!metadata.flavor || metadata.flavor === 'claude') return ['low', 'medium', 'high', 'xhigh', 'max'];
   if (metadata.flavor === 'codex') return [...(CODEX_EFFORTS_BY_MODEL[model] ?? CODEX_EFFORTS_FALLBACK)];

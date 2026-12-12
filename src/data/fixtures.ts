@@ -51,6 +51,8 @@ export const machines: Machine[] = [
 export const usageReadings: UsageReading[] = [
   { agent: 'Claude', week: { usedPercent: 38, pacePercent: 46, reset: '3d 18h' }, fiveHour: { usedPercent: 24, pacePercent: 58, reset: '2h 6m' } },
   { agent: 'Codex', week: { usedPercent: 62, pacePercent: 46, reset: '3d 18h' }, fiveHour: { usedPercent: 71, pacePercent: 58, reset: '2h 6m' } },
+  { agent: 'Antigravity', group: 'Gemini Models', week: { usedPercent: 18, pacePercent: 46, reset: '6d 23h' }, fiveHour: { usedPercent: 12, pacePercent: 58, reset: '4h 54m' } },
+  { agent: 'Antigravity', group: 'Claude and GPT models', week: { usedPercent: 4, pacePercent: 46, reset: '6d 23h' }, fiveHour: { usedPercent: 0, pacePercent: 58, reset: '5h 0m' } },
 ];
 export const modelOptions = [
   'Opus 5 · High',
@@ -67,6 +69,7 @@ import { createWorkspaceLoadingDemo } from './workspaceLoadingDemo';
 import { createSyncStatusDemo } from './syncStatusDemo';
 import { createChatScrollDemo } from './chatScrollDemo';
 import { createModelSelectionDemo } from './modelSelectionDemo';
+import { createAntigravityDemo } from './antigravityDemo';
 import { createVisualizationDemo } from './visualizationDemo';
 import { createCopyRequestDemo } from './copyRequestDemo';
 import { createReplyOptionsDemo } from './replyOptionsDemo';
@@ -251,6 +254,7 @@ export function createInitialState(now = Date.now()): DemoState {
   sessions.push(createReplyNavigatorDemo(now));
   sessions.push(createChatScrollDemo(now));
   sessions.push(createModelSelectionDemo(now));
+  sessions.push(createAntigravityDemo(now));
   sessions.push(createVisualizationDemo(now));
   sessions.push(createCopyRequestDemo(now));
   sessions.push(createWorkspaceLoadingDemo(now));
