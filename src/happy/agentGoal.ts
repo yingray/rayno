@@ -4,7 +4,7 @@ import { record, type Json } from './normalize';
 export type GoalAction = 'edit' | 'clear';
 export type GoalStep = { text: string; status: 'pending' | 'in_progress' | 'completed' };
 export type AgentGoal = {
-  source: 'claude' | 'codex';
+  source: 'claude' | 'codex' | 'agy';
   text: string;
   sourceSessionId: string;
   actions: GoalAction[];
@@ -36,9 +36,9 @@ function progressOf(value: unknown): AgentGoal['progress'] | undefined {
 export function visibleGoal(agentState: Json | undefined, metadata: Json | undefined, online: boolean): AgentGoal | null {
   const goal = record(record(agentState).agentGoalStatus);
   if (!online || goal.status !== 'active' || !nonEmpty(goal.text) || !nonEmpty(goal.sourceSessionId)) return null;
-  if (goal.source !== 'claude' && goal.source !== 'codex') return null;
+  if (goal.source !== 'claude' && goal.source !== 'codex' && goal.source !== 'agy') return null;
   const meta = record(metadata);
-  const expected = goal.source === 'claude' ? meta.claudeSessionId : meta.codexThreadId;
+  const expected = goal.source === 'claude' ? meta.claudeSessionId : goal.source === 'codex' ? meta.codexThreadId : meta.agyConversationId;
   if (!nonEmpty(expected) || goal.sourceSessionId !== expected) return null;
   const capabilities = record(goal.capabilities);
   const progress = progressOf(goal.progress);

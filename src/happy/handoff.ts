@@ -22,6 +22,7 @@ const agentNames: Record<string, string> = {
 export function handoffTranscriptPath(source: HandoffSource): string | null {
   if (source.claudeSessionId) return `~/.claude/projects/*/${source.claudeSessionId}.jsonl`;
   if (source.codexThreadId) return `~/.codex/sessions/*/*/*/rollout-*-${source.codexThreadId}.jsonl`;
+  if (source.agyConversationId) return `~/.gemini/antigravity-cli/brain/${source.agyConversationId}/.system_generated/logs/transcript.jsonl`;
   return null;
 }
 

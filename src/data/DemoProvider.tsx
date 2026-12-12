@@ -26,7 +26,7 @@ import { createReplyNavigatorDemo, replyNavigatorDemoId } from './replyNavigator
 import { createWorkspaceLoadingDemo, workspaceLoadingDemoId } from './workspaceLoadingDemo';
 import { createChatScrollDemo, chatScrollDemoId } from './chatScrollDemo';
 import { createModelSelectionDemo, modelSelectionDemoId } from './modelSelectionDemo';
-import { createAntigravityDemo, antigravityDemoId } from './antigravityDemo';
+import { createAntigravityDemo, antigravityDemoId, buildAntigravityTurnSteps } from './antigravityDemo';
 import { createVisualizationDemo, visualizationDemoId } from './visualizationDemo';
 import { createCopyRequestDemo, copyRequestDemoId } from './copyRequestDemo';
 import { createSyncStatusDemo, initialSyncDemo, syncDemoStep, syncStatusDemoId, syncStatusDemoUpdate, type SyncDemoStep } from './syncStatusDemo';
@@ -155,9 +155,21 @@ export function DemoProvider({
       const agyDemo = createAntigravityDemo();
       const savedAgyDemo = restored.sessions.find(session => session.id === antigravityDemoId);
       if (!savedAgyDemo) restored.sessions = [...restored.sessions, agyDemo];
-      else savedAgyDemo.messages = savedAgyDemo.messages.map(message =>
-        message.id === agyDemo.messages[0].id && message.role === 'assistant'
-          ? { ...message, content: agyDemo.messages[0].content } : message);
+      else {
+        const introIndex = savedAgyDemo.messages.findIndex(message => message.id === `${antigravityDemoId}-intro`);
+        const hasLeadingThink = savedAgyDemo.messages.some(message => message.id === `${antigravityDemoId}-think`);
+        if (introIndex >= 0 && !hasLeadingThink) {
+          savedAgyDemo.messages = [
+            ...savedAgyDemo.messages.slice(0, introIndex),
+            ...agyDemo.messages,
+            ...savedAgyDemo.messages.slice(introIndex + 1),
+          ];
+        } else {
+          savedAgyDemo.messages = savedAgyDemo.messages.map(message =>
+            message.id === `${antigravityDemoId}-intro` && message.role === 'assistant'
+              ? { ...message, content: agyDemo.messages[agyDemo.messages.length - 1].content } : message);
+        }
+      }
       if (window.location.pathname === `/session/${invocationDemoId}`
         && !restored.sessions.some(session => session.id === invocationDemoId)) {
         return { ...restored, sessions: [...restored.sessions, createInvocationDemo()] };
@@ -192,7 +204,7 @@ export function DemoProvider({
 
   const adapter = useMemo<DemoAdapter>(() => {
     function cancel(id: string) {
-      for (const key of [id, recapTimer(id)]) {
+      for (const key of [id, recapTimer(id), ...[...timers.current.keys()].filter((item) => item.startsWith(`${id}:step:`))]) {
         clearTimeout(timers.current.get(key));
         timers.current.delete(key);
       }
@@ -201,6 +213,33 @@ export function DemoProvider({
     function reply(id: string, prompt: string) {
       replyPrompts.current.set(id, [...(replyPrompts.current.get(id) || []), prompt]);
       if (timers.current.has(id)) return;
+      if (id === antigravityDemoId) {
+        const prompts = (replyPrompts.current.get(id) || []).join('\n\n');
+        replyPrompts.current.delete(id);
+        const turnId = crypto.randomUUID();
+        const start = Date.now();
+        const baseMessages = ui.getState().sessions.find((item) => item.id === id)?.messages || [];
+        const steps = buildAntigravityTurnSteps(prompts, turnId, start);
+        steps.forEach((step, index) => {
+          const key = index === steps.length - 1 ? id : `${id}:step:${index}`;
+          const timer = window.setTimeout(() => {
+            timers.current.delete(key);
+            const current = ui.getState().sessions.find((item) => item.id === id);
+            if (!current) return;
+            const prefix = current.messages.filter((m) => !m.id.startsWith(`${turnId}-`));
+            const nextStatus = step.status === 'idle' && timers.current.has(recapTimer(id)) ? 'running' : step.status;
+            dispatch({
+              type: 'demoActivity',
+              id,
+              now: Date.now(),
+              status: nextStatus,
+              messages: [...(prefix.length >= baseMessages.length ? prefix : baseMessages), ...step.messages],
+            });
+          }, step.delayMs);
+          timers.current.set(key, timer);
+        });
+        return;
+      }
       const timer = window.setTimeout(() => {
         timers.current.delete(id);
         const prompts = (replyPrompts.current.get(id) || []).join('\n\n');

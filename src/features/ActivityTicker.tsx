@@ -31,7 +31,7 @@ export function ActivityTicker({ block, active, expanded }: { block: ToolActivit
     ? elapsedDuration(timing.end - timing.start) : undefined);
   const chevron = <Icon name={expanded ? 'chevronDown' : 'chevronForwardOutline'} size={13} />;
   return active && current ? <>
-    <ActivityMark state={current.call?.isError ? 'error' : callEnded(current.call) ? 'done' : 'running'} />
+    <ActivityMark state={current.call?.isError ? 'error' : 'running'} />
     <span className={styles.activityLines} key={current.call?.id ?? current.index}>
       {previous && <span className={styles.activityPrevious} title={previous.label}>{previous.label}</span>}
       <span className={styles.activityCurrent} title={current.label}>{current.label}</span>
@@ -43,11 +43,11 @@ export function ActivityTicker({ block, active, expanded }: { block: ToolActivit
     {' · '}{steps.length} {steps.length === 1 ? t('tool') : t('tools')}</span></>;
 }
 
-export function ActivityWaiting({ agent, simulated = false }: { agent: string; simulated?: boolean }) {
+export function ActivityWaiting({ agent, simulated = false, detail }: { agent: string; simulated?: boolean; detail?: string }) {
   const t = useText();
   return <div className={styles.activityWaiting} role="status" data-activity-waiting>
     <ActivityMark state="running" /><span><span>{agent} {t('is working')}</span>
-      <small>{t('Waiting for the first step')}</small></span>
+      <small>{t(detail || 'Waiting for the first step')}</small></span>
     {simulated && <span className={styles.simulated}>{t('Simulated')}</span>}
   </div>;
 }

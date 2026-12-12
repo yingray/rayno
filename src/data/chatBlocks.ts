@@ -68,6 +68,11 @@ export function groupChatActivity(messages: readonly Message[]): ChatBlock[] {
         block = previous;
         // Separate durations do not describe the full group.
         if (block !== fresh) block.duration = undefined;
+      } else if (message.role === 'assistant' && previous?.kind === 'thinking') {
+        // Leading thinking without reply text joins the immediately following tool run.
+        blocks.pop();
+        block = toolBlock(message);
+        addRow(block, 'Thinking', undefined, previous.text);
       } else block = toolBlock(message);
       message.tools.forEach((name, index) => addRow(block, name, message.toolCalls?.[index]));
     }

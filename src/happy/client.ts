@@ -2279,7 +2279,7 @@ export class HappyClient implements DemoAdapter {
     return '';
   }
   async rewindPoints(id: string): Promise<{ id: string; text: string; timestamp: number }[]> {
-    const reason = this.branchUnavailable(id);
+    const reason = this.branchUnavailable(id, 'duplicate');
     if (reason) throw new Error(reason);
     const metadata = this.getSession(id).metadata;
     const codex = metadata.flavor === 'codex';
@@ -2442,7 +2442,7 @@ export class HappyClient implements DemoAdapter {
     const tool = request.tool === 'Bash' && typeof args.command === 'string' ? `Bash(${args.command})` : request.tool;
     // A plain plan approval puts Claude in default mode; return to the mode from before plan instead.
     let mode: string | undefined;
-    if (approved && !codex && isExitPlanTool(request.tool)) {
+    if (approved && !codex && !agy && isExitPlanTool(request.tool)) {
       let saved: SessionModes | null = null;
       try { saved = JSON.parse(this.readLocal(`composerModes.${id}`) || 'null'); } catch { /* Ignore an invalid saved choice. */ }
       const messages = this.snapshot.sessions.find(session => session.id === id)?.messages || [];

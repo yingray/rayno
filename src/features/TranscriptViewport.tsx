@@ -9,7 +9,7 @@ import styles from './transcript.module.css';
 export type TranscriptController = {
   enabled: boolean;
   latest(): void;
-  unpin(): void;
+  unpin(deferNotify?: boolean): void;
   capture(actual?: boolean): TranscriptAnchor | undefined;
   mount(id: string, inset?: number): Promise<HTMLElement | null>;
   offset(id: string): number | undefined;
@@ -118,10 +118,10 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
     if (enabled) virtualizer.scrollToEnd({ behavior: 'auto' });
     else if (scroll?.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   });
-  const unpin = useEventCallback(() => {
+  const unpin = useEventCallback((deferNotify = false) => {
     const token = ++generation.current;
     jumping.current = false; anchored.current = undefined; userScrolling.current = true;
-    pinned.current = false; onPinned(false); manualRef.current = true; virtualizer.cancelScroll();
+    pinned.current = false; if (!deferNotify) onPinned(false); manualRef.current = true; virtualizer.cancelScroll();
     if (memory.anchor) memory.anchor = { ...memory.anchor, pinned: false };
     // Focus can scroll the browser after its focus event. Capture that final position on the next frame.
     const revision = anchorRevision.current;
@@ -130,6 +130,10 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
       const anchor = capture(true); if (anchor) persist(anchor);
       if (anchored.current) userScrolling.current = false;
     });
+    if (deferNotify) {
+      // Wait for pointerup/click on a bottom tool row to finish before showing the floating Latest shortcut over it.
+      window.setTimeout(() => { if (generation.current === token) onPinned(false); }, 120);
+    }
   });
   const mount = useEventCallback((id: string, inset: number = 0): Promise<HTMLElement | null> => {
     // A viewport resize can request the same target during a search or rail jump.
@@ -349,7 +353,7 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
     onFocusCapture={event => {
       if (!root.current?.contains(event.target as Node)) return;
       setFocused((event.target as HTMLElement).closest<HTMLElement>('[data-transcript-block]')?.dataset.transcriptBlock);
-      if (!jumping.current) unpin();
+      if (!jumping.current) unpin(!!(event.target as Element).closest('[data-tool-activity]'));
     }}
     onBlurCapture={event => { if (!root.current?.contains(event.relatedTarget as Node | null)) setFocused(undefined); }}>
     {items.map(item => <div key={item.key} data-index={item.index} data-transcript-block={blocks[item.index].id}

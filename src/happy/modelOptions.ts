@@ -132,8 +132,9 @@ export function effortOptions(metadata: Json, model: string): string[] {
     return levels.length ? levels : strings(metadata.thoughtLevels?.map((level: Json) => level.code));
   }
   if (metadata.flavor === 'agy') {
-    if (model in AGY_EFFORTS_BY_MODEL) return [...AGY_EFFORTS_BY_MODEL[model]];
     const published = strings(metadata.thoughtLevels?.map((level: Json) => level.code));
+    if (published.length && model === metadata.currentModelCode) return published;
+    if (model in AGY_EFFORTS_BY_MODEL) return [...AGY_EFFORTS_BY_MODEL[model]];
     return published.length ? published : ['low', 'medium', 'high'];
   }
   if (!metadata.flavor || metadata.flavor === 'claude') return ['low', 'medium', 'high', 'xhigh', 'max'];

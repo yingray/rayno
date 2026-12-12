@@ -748,6 +748,8 @@
   "Step {step}": "第 {step} 步",
   "Worked for {duration}": "已執行 {duration}",
   "Waiting for the first step": "等待第一個步驟",
+  "Thinking…": "思考中…",
+  "Working on the next step": "正在準備下一步",
   "Completed": "已完成",
   "Failed": "失敗",
   "In progress": "執行中",

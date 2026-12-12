@@ -49,7 +49,7 @@ describe('Chat activity groups', () => {
     expect(blocks[2]).toMatchObject({ id: before[2].id, tools: ['Read', 'Edit'] });
   });
 
-  it('should fold thinking into the tool run and keep it out of the tool count', () => {
+  it('should fold leading and mid-run thinking into the tool run and keep it out of the tool count', () => {
     // Arrange
     const thinking = (id: string, text: string): Message => ({ id, role: 'assistant', content: '', thinking: text });
     const messages: Message[] = [
@@ -60,11 +60,29 @@ describe('Chat activity groups', () => {
     const blocks = groupChatActivity(messages);
     // Assert
     expect(blocks).toEqual([
-      { kind: 'thinking', id: 'thinking:plan', text: 'Plan the change.\n\nCheck the tests.' },
-      { kind: 'tools', id: 'tools:read', tools: ['Read', 'Thinking', 'Edit'], thinking: [undefined, 'Read the next file.', undefined] },
+      {
+        kind: 'tools',
+        id: 'tools:read',
+        tools: ['Thinking', 'Read', 'Thinking', 'Edit'],
+        thinking: ['Plan the change.\n\nCheck the tests.', undefined, 'Read the next file.', undefined],
+      },
       { kind: 'message', id: 'message:answer', message: messages[5] },
     ]);
-    expect(toolCount(blocks[1] as Parameters<typeof toolCount>[0])).toBe(2);
+    expect(toolCount(blocks[0] as Parameters<typeof toolCount>[0])).toBe(2);
+  });
+
+  it('should keep thinking standalone when a turn answers directly without tools', () => {
+    const messages: Message[] = [
+      { id: 'u1', role: 'user', content: 'Explain this' },
+      { id: 't1', role: 'assistant', content: '', thinking: 'Think through the answer.' },
+      { id: 'a1', role: 'assistant', content: 'Here is the explanation.' },
+    ];
+    const blocks = groupChatActivity(messages);
+    expect(blocks).toEqual([
+      { kind: 'message', id: 'message:u1', message: messages[0] },
+      { kind: 'thinking', id: 'thinking:t1', text: 'Think through the answer.' },
+      { kind: 'message', id: 'message:a1', message: messages[2] },
+    ]);
   });
 });
 

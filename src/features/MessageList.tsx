@@ -431,6 +431,17 @@ export const MessageList = memo(function MessageList({
     return next;
   }), [visible]);
   const activeBlock = running && blocks.at(-1)?.kind === 'tools' ? blocks.at(-1)!.id : null;
+  const waitingDetail = useMemo(() => {
+    if (!running || activeBlock) return undefined;
+    const tail = blocks.at(-1);
+    if (tail?.kind === 'thinking') return 'Thinking…';
+    for (let index = blocks.length - 1; index >= 0; index--) {
+      const block = blocks[index];
+      if (block.kind === 'message' && block.message.role === 'user') break;
+      if (block.kind === 'tools' || block.kind === 'thinking') return 'Working on the next step';
+    }
+    return undefined;
+  }, [running, activeBlock, blocks]);
   const available = blocks.length >= 300;
   const virtual = available && faster;
   // Every chat uses a message anchor. The row count only controls virtualization.
@@ -574,7 +585,7 @@ export const MessageList = memo(function MessageList({
     <TranscriptViewport blocks={blocks} enabled={virtual} full={full} scroll={scroll} pinned={pinned}
       controller={viewport} memory={memory} ready={positionReady && historyReady} layoutKey={`${font}:${compactTools}:${language}:${markdownLayout}`}
       render={renderBlock} onMode={onVirtualMode} onPinned={onPinned} persist={persist} />
-    {running && !activeBlock && <ActivityWaiting agent={agent} simulated={simulated} />}
+    {running && !activeBlock && <ActivityWaiting agent={agent} simulated={simulated} detail={waitingDetail} />}
     {placeholder && (
       <article className={styles.agentMessage}>
         <div className={styles.markdown}>

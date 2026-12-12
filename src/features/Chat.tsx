@@ -450,7 +450,7 @@ export const Chat = memo(function Chat({
       setPending(false);
     }
   });
-  const unpin = useCallback(() => { pinned.current = false; viewport.current?.unpin(); }, []);
+  const unpin = useCallback((deferNotify = false) => { pinned.current = false; viewport.current?.unpin(deferNotify); }, []);
   const goal = useMemo(() => mode === 'live' ? visibleGoal(agentState, liveMetadata, session.status !== 'offline') : null,
     [mode, agentState, liveMetadata, session.status]);
   const todos = useMemo(() => session.archived ? [] : session.todos ?? latestTodos(session.messages),
@@ -533,7 +533,7 @@ export const Chat = memo(function Chat({
             }}
             onPointerDownCapture={(event) => {
               if (event.target instanceof Element && event.target.closest('[data-tool-activity]'))
-                unpin();
+                unpin(true);
             }}
             onKeyDownCapture={(event) => {
               if ((event.key === 'Enter' || event.key === ' ') && event.target instanceof Element

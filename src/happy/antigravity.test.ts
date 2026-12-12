@@ -4,7 +4,8 @@ import { defaultEffort, effortOptions, modelOptions } from './modelOptions';
 import { permissionLabel, permissionOptions, resolveNewSessionPermission } from './permissionOptions';
 import { parseManualUsage } from './manualUsage';
 import { resumeUnavailable } from './resume';
-import { buildHandoffDraft } from './handoff';
+import { buildHandoffDraft, handoffTranscriptPath } from './handoff';
+import { visibleGoal } from './agentGoal';
 import { defaultNewDraft } from '../data/defaults';
 
 describe('Antigravity integration in Rayno', () => {
@@ -45,6 +46,15 @@ describe('Antigravity integration in Rayno', () => {
       models: [{ code: 'gemini-4-neon', value: 'Gemini 4 Neon' }],
     });
     expect(published).toEqual([{ value: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: undefined, thinkingLevels: undefined, defaultThinkingLevel: undefined }]);
+
+    // Live thoughtLevels from ACP take precedence for the active model, while other models keep their own table.
+    const liveMeta = {
+      flavor: 'agy',
+      currentModelCode: 'gemini-4-carbon',
+      thoughtLevels: [{ code: 'low' }, { code: 'medium' }, { code: 'high' }, { code: 'xhigh' }],
+    };
+    expect(effortOptions(liveMeta, 'gemini-4-carbon')).toEqual(['low', 'medium', 'high', 'xhigh']);
+    expect(effortOptions(liveMeta, 'gemini-pro-orchestrator-neon')).toEqual([]);
   });
 
   it('provides Antigravity permission modes and defaults to Yolo', () => {
@@ -123,5 +133,14 @@ describe('Antigravity integration in Rayno', () => {
     }, defaultNewDraft);
     expect(handoff?.agent).toBe('Claude');
     expect(handoff?.handoff?.prompt).toContain('Antigravity');
+    expect(handoff?.handoff?.prompt).toContain('~/.gemini/antigravity-cli/brain/conv-123/.system_generated/logs/transcript.jsonl');
+    expect(handoffTranscriptPath({ sessionId: 's-agy', agyConversationId: 'conv-123' }))
+      .toBe('~/.gemini/antigravity-cli/brain/conv-123/.system_generated/logs/transcript.jsonl');
+
+    expect(visibleGoal(
+      { agentGoalStatus: { status: 'active', source: 'agy', sourceSessionId: 'conv-123', text: 'Ship ACP fixes', capabilities: { clear: true } } },
+      { flavor: 'agy', agyConversationId: 'conv-123' },
+      true,
+    )).toMatchObject({ source: 'agy', text: 'Ship ACP fixes', actions: ['clear'] });
   });
 });

@@ -27,15 +27,16 @@ test('subagent work and thinking should stay collapsed while the main answer and
   await expect(chat.toolGroups()).toHaveCount(1);
   await expect(chat.toolGroups().getByRole('button').first()).toContainText('· 1 tool');
   await expect(page.getByText('I should delegate the search.', { exact: true })).toBeHidden();
-  const standalone = chat.thinking().first().locator('summary');
-  const agent = chat.toolRow('Find config');
-  const row = chat.toolRow('Thinking');
+  await expect(page.getByText('Now answer the user.', { exact: true })).toBeHidden();
   // Act
-  await chat.toggle(standalone, touch);
   await chat.expandToolGroup(0);
-  // Assert: a collapsed group mounts its rows on the first expand.
+  const leading = chat.toolRow('Thinking').first();
+  const agent = chat.toolRow('Find config');
+  const row = chat.toolRow('Thinking').last();
+  // Assert: a collapsed group mounts its rows on the first expand, including folded leading thinking.
   await expect(chat.thinking()).toHaveCount(2);
   // Act
+  await chat.toggle(leading, touch);
   await chat.toggle(agent, touch);
   await chat.toggle(row, touch);
   // Assert
@@ -50,12 +51,12 @@ test('subagent work and thinking should stay collapsed while the main answer and
   // Open rows must stay reachable without page overflow at every size, including a keyboard-height and a landscape phone.
   for (const [width, height] of touch ? phones : [[1440, 900], [1024, 600]]) {
     await page.setViewportSize({ width, height });
-    for (const summary of [standalone, agent, row]) await chat.expectTarget(summary, touch);
+    for (const summary of [leading, agent, row]) await chat.expectTarget(summary, touch);
     await chat.expectNoPageOverflow();
     if (width === (touch ? 390 : 1440) && height === (touch ? 844 : 900)) await chat.capture(`${testInfo.project.name}-subagent-work`);
   }
   // Act
-  for (const summary of [standalone, agent, row]) {
+  for (const summary of [leading, agent, row]) {
     await summary.focus();
     await summary.press('Enter');
   }
