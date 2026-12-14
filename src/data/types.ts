@@ -150,6 +150,9 @@ export type Preferences = MarkdownAppearancePreferences & {
   avatar: AvatarStyle;
   recap: RecapMode;
   recapStyle: string;
+  // When this browser last changed recap or recapStyle. A running session keeps the recap
+  // prompt it last ran with, unless this browser changed the setting after that message.
+  recapChangedAt?: number;
   recapAutoplay: boolean;
 };
 export type NewSessionDraft = {

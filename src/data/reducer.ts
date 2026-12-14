@@ -31,8 +31,12 @@ export function demoReducer(state: DemoState, action: Action): DemoState {
   if (action.type === 'rememberModel' && shallowEqual(state.modelChoices?.[action.key], action.value)) return state;
   if (action.type === 'rememberPermission' && state.permissionChoices?.[action.key] === action.value) return state;
   if (action.type === 'read' && !state.sessions.some((session) => session.id === action.id && session.unread)) return state;
-  if (action.type === 'preferences')
-    return { ...state, preferences: { ...state.preferences, ...action.value } };
+  if (action.type === 'preferences') {
+    const preferences = { ...state.preferences, ...action.value };
+    if (preferences.recap !== state.preferences.recap || preferences.recapStyle !== state.preferences.recapStyle)
+      preferences.recapChangedAt = Date.now();
+    return { ...state, preferences };
+  }
   if (action.type === 'newDraft')
     return { ...state, newDraft: { ...state.newDraft, ...action.value } };
   if (action.type === 'rememberWorkspace')
@@ -200,6 +204,9 @@ export function restoreState(raw: string | null, fallback: DemoState): DemoState
         preferences.recapStyle = PREVIOUS_RECAP_STYLES.includes(parsed.preferences.recapStyle)
           ? defaultPreferences.recapStyle
           : parsed.preferences.recapStyle.slice(0, RECAP_STYLE_LIMIT);
+      const recapChangedAt = parsed.preferences.recapChangedAt;
+      if (typeof recapChangedAt === 'number' && Number.isSafeInteger(recapChangedAt) && recapChangedAt > 0)
+        preferences.recapChangedAt = recapChangedAt;
       if (['small', 'medium', 'large'].includes(String(parsed.preferences.fontSize)))
         preferences.fontSize = parsed.preferences.fontSize as typeof preferences.fontSize;
       if (['standard', 'intense'].includes(String(parsed.preferences.glassStyle)))

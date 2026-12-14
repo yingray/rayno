@@ -7,7 +7,7 @@ import {
   subagentOf,
   trustedSubagentMarks,
   contextUsage,
-  messageMeta,
+  messageMeta, recapSectionOf, sessionRecapSection,
   normalizeMachine,
   normalizeSession,
   pendingPermissions,
@@ -314,6 +314,38 @@ describe('Happy record normalization', () => {
       expect(prompt).not.toContain('"/recap"');
     }
     expect({ ...manual, appendSystemPrompt: '' }).toEqual({ ...auto, appendSystemPrompt: '' });
+  });
+  it('should read the recap section of a Rayno prompt, also when the voice repeats the heading', () => {
+    // Arrange
+    const voice = 'Speak like a coach.\n\n# Recap\n\nKeep it short.';
+    const prompt = messageMeta({}, {}, 'auto', voice).appendSystemPrompt as string;
+    // Act
+    const section = recapSectionOf(prompt);
+    // Assert
+    expect(section?.startsWith('# Recap\n\nAppend a recap automatically')).toBe(true);
+    expect(section).toContain(voice);
+    expect(prompt.endsWith(section!)).toBe(true);
+    expect(recapSectionOf('An appended prompt from another client')).toBeUndefined();
+    expect(recapSectionOf(undefined)).toBeUndefined();
+  });
+  it.each([
+    ['no setting change on this browser', undefined, 'session'],
+    ['a change before the last message', 100, 'session'],
+    ['a change at the same time as the last message', 200, 'session'],
+    ['a change after the last message', 300, 'local'],
+  ])('should choose the recap section for %s', (_name, recapChangedAt, expected) => {
+    // Arrange
+    const sessionPrompt = messageMeta({}, {}, 'manual').appendSystemPrompt as string;
+    const sent = { recapPrompt: recapSectionOf(sessionPrompt), sentAt: 200 };
+    // Act
+    const prompt = messageMeta({}, {}, 'auto', 'Speak like a coach.', sessionRecapSection(sent, recapChangedAt)).appendSystemPrompt;
+    // Assert
+    expect(prompt === sessionPrompt ? 'session' : 'local').toBe(expected);
+  });
+  it('should use this browser\'s recap settings when the session has no Rayno recap section', () => {
+    // Act / Assert
+    expect(sessionRecapSection(undefined, undefined)).toBeUndefined();
+    expect(sessionRecapSection({ sentAt: 200 }, undefined)).toBeUndefined();
   });
   it('should report unknown health without sample battery or latency values', () => {
     // Arrange

@@ -188,6 +188,37 @@ describe('Browser state restoration', () => {
     expect(result.preferences.fontSize).toBe(expected);
   });
 
+  it('should record when this browser changes a recap setting, and only then', () => {
+    // Arrange
+    const state = createInitialState(1000000);
+    // Act
+    const unchanged = demoReducer(state, { type: 'preferences', value: { recap: state.preferences.recap } });
+    const other = demoReducer(state, { type: 'preferences', value: { fontSize: 'large' } });
+    const mode = demoReducer(state, { type: 'preferences', value: { recap: 'manual' } });
+    const style = demoReducer(state, { type: 'preferences', value: { recapStyle: 'Speak like a coach.' } });
+    // Assert
+    expect(unchanged).toBe(state);
+    expect(other.preferences.recapChangedAt).toBeUndefined();
+    expect(mode.preferences.recapChangedAt).toEqual(expect.any(Number));
+    expect(style.preferences.recapChangedAt).toEqual(expect.any(Number));
+  });
+
+  it.each([
+    [1797220000000, 1797220000000],
+    [undefined, undefined],
+    [-1, undefined],
+    [1.5, undefined],
+    ['1797220000000', undefined],
+  ])('should restore the recap change time %s as %s', (saved, expected) => {
+    // Arrange
+    const raw = JSON.parse(JSON.stringify(createInitialState(1000000)));
+    if (saved !== undefined) raw.preferences.recapChangedAt = saved;
+    // Act
+    const result = restoreState(JSON.stringify(raw), createInitialState(2000000));
+    // Assert
+    expect(result.preferences.recapChangedAt).toBe(expected);
+  });
+
   it.each([
     [undefined, undefined, 'auto', false],
     ['manual', true, 'manual', true],

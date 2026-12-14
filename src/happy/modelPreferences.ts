@@ -54,7 +54,8 @@ export function resolveModelChoice(
  * `agentCall` is the call of the agent mode change (`latestAgentMode`) that the pick saw.
  */
 export type SessionModes = { model?: string; effort?: string | null; permission?: string | null; at?: number; agentCall?: string };
-export type SentModes = MessageSettings & { sentAt: number };
+// recapPrompt is the recap section of the appended system prompt (`recapSectionOf`).
+export type SentModes = MessageSettings & { sentAt: number; recapPrompt?: string };
 
 export function latestSentModes(messages: Message[]): SentModes | undefined {
   for (let index = messages.length - 1; index >= 0; index--) {

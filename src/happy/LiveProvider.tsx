@@ -182,12 +182,14 @@ function Connected({
       },
       async sendMessage(id, content, attachments, options) {
         const { preserveDraft, ...sendOptions } = options || {};
-        await client.sendMessage(id, content, attachments, { ...sendOptions, recapMode: ui.getState().preferences.recap, recapStyle: ui.getState().preferences.recapStyle });
+        await client.sendMessage(id, content, attachments, { ...sendOptions, recapMode: ui.getState().preferences.recap, recapStyle: ui.getState().preferences.recapStyle,
+          recapChangedAt: ui.getState().preferences.recapChangedAt });
         if (!preserveDraft && ui.getDraft(id) === content)
           dispatch({ type: 'draft', id, value: '' });
       },
       sendRecapRequest: (id, options) =>
-        client.sendRecapRequest(id, { ...options, recapMode: ui.getState().preferences.recap, recapStyle: ui.getState().preferences.recapStyle }),
+        client.sendRecapRequest(id, { ...options, recapMode: ui.getState().preferences.recap, recapStyle: ui.getState().preferences.recapStyle,
+          recapChangedAt: ui.getState().preferences.recapChangedAt }),
       renameSession: (id, name) => client.renameSession(id, name),
       archiveSession: (id) => client.archiveSession(id),
       deleteSession: (id) => client.deleteSession(id),

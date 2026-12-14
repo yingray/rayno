@@ -65,14 +65,39 @@ export function currentPermission(metadata: Json): string | undefined {
   return [mode.permissionMode, metadata.permissionMode, metadata.currentOperatingModeCode,
     metadata.session?.permissionMode].find((value): value is string => typeof value === 'string' && !!value.trim());
 }
+const RECAP_SECTION = '\n\n# Recap\n\n';
+/**
+ * The recap section of an appended system prompt that Rayno sent, or undefined for another client.
+ * The text before the section is fixed, so the first marker starts it, also when the voice repeats it.
+ */
+export function recapSectionOf(appendSystemPrompt: unknown): string | undefined {
+  if (typeof appendSystemPrompt !== 'string') return undefined;
+  const index = appendSystemPrompt.indexOf(RECAP_SECTION);
+  return index < 0 ? undefined : appendSystemPrompt.slice(index + 2);
+}
+/**
+ * Happy CLI restarts Claude when the appended system prompt changes. Browsers keep their own recap
+ * settings, so keep the recap section that the session last ran with. Use this browser's settings
+ * only when it changed them after that message.
+ */
+export function sessionRecapSection(
+  sent: { recapPrompt?: string; sentAt: number } | undefined,
+  recapChangedAt: number | undefined,
+): string | undefined {
+  if (!sent?.recapPrompt) return undefined;
+  return recapChangedAt !== undefined && recapChangedAt > sent.sentAt ? undefined : sent.recapPrompt;
+}
 export function messageMeta(
   metadata: Json,
   options: MessageSettings,
   recapMode: RecapMode = 'auto',
   recapStyle?: string,
+  // The recap section that the session last ran with. See `sessionRecapSection`.
+  sessionRecap?: string,
 ): Json {
   const mode = record(metadata.draft || metadata.lastMode);
-  const meta: Json = { sentFrom: 'web', appendSystemPrompt: systemPrompt + '\n\n' + mermaidPrompt + '\n\n' + recapPrompt(recapMode, recapStyle) };
+  const recap = sessionRecap || recapPrompt(recapMode, recapStyle);
+  const meta: Json = { sentFrom: 'web', appendSystemPrompt: systemPrompt + '\n\n' + mermaidPrompt + '\n\n' + recap };
   const permission = options.permissionMode || currentPermission(metadata);
   if (!isRig(metadata) && permission === 'dontAsk')
     throw new Error(

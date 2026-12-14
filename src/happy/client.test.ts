@@ -3,6 +3,7 @@ import { base64 } from './crypto';
 import { HappyClient } from './client';
 import { toAttachment } from './attachments';
 import type { Json } from './normalize';
+import { messageMeta } from './normalize';
 import { OfflineCache } from './offlineCache';
 import { defaultNewDraft } from '../data/defaults';
 import { DirectoryApprovalError } from './errors';
@@ -1591,6 +1592,55 @@ describe('Happy client protocol', () => {
     await expect(client.sendMessage('session', 'Option 1')).rejects.toThrow('original draft and model/effort/permission choices');
     expect(packets).toHaveLength(1);
   });
+  it('should keep the recap section that the session last ran with until this browser changes its setting', async () => {
+    // Arrange
+    await start();
+    const packets: Json[] = [];
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      const packet = JSON.parse(String(init?.body)).messages[0];
+      packets.push(packet);
+      return response({ messages: [{ id: `sent-${packets.length}`, seq: packets.length, localId: packet.localId, createdAt: 200 }] });
+    });
+    const decrypt = (packet: Json) => (client as any).encryption.decrypt(packet.content, (client as any).sessions.get('session').key);
+    // Act
+    await client.sendMessage('session', 'From the laptop', [], { recapMode: 'auto', recapStyle: 'Speak like a coach.' });
+    // Another browser with other recap settings that it changed before the last message.
+    await client.sendMessage('session', 'From the phone', [], { recapMode: 'manual', recapChangedAt: 100 });
+    await client.sendMessage('session', 'From a phone without a change', [], { recapMode: 'manual' });
+    // The phone changes its recap setting after the last message.
+    await client.sendMessage('session', 'After a change', [], { recapMode: 'manual', recapChangedAt: 300 });
+    // Assert
+    const prompts = (await Promise.all(packets.map(decrypt))).map((raw: Json) => raw.meta.appendSystemPrompt as string);
+    expect(prompts[0]).toContain('Speak like a coach.');
+    expect(prompts[1]).toBe(prompts[0]);
+    expect(prompts[2]).toBe(prompts[0]);
+    expect(prompts[3]).not.toContain('Speak like a coach.');
+    expect(prompts[3]).toContain('Write a recap only when the user asks for one.');
+  });
+  it('should keep the recap section that the history lookup saved when no sent message is loaded', async () => {
+    // Arrange
+    await start();
+    const sentPrompt = messageMeta({}, {}, 'manual', 'Speak like a coach.').appendSystemPrompt as string;
+    const sent = { id: 'sent', seq: 1, createdAt: 150, content: { t: 'encrypted', c: await client.encryption.encrypt({ role: 'user',
+      content: { type: 'text', text: 'Plan it' }, meta: { permissionMode: 'plan', appendSystemPrompt: sentPrompt } }, null) } };
+    const packets: Json[] = [];
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return response({ messages: [sent], hasMore: false });
+      const packet = JSON.parse(String(init.body)).messages[0];
+      packets.push(packet);
+      return response({ messages: [{ id: 'new', seq: 2, localId: packet.localId, createdAt: 200 }] });
+    });
+    // Act
+    const modes = await client.findSentModes('session');
+    await client.sendMessage('session', 'Next', [], { recapMode: 'auto' });
+    // Assert
+    expect(modes?.recapPrompt).toBe(sentPrompt.slice(sentPrompt.indexOf('# Recap')));
+    // Browser storage is not encrypted, so the saved modes leave out the user's recap voice.
+    expect(client.readLocal('sentModes.session')).not.toContain('Speak like a coach.');
+    expect(JSON.parse(client.readLocal('sentModes.session')!)).toMatchObject({ permissionMode: 'plan', seq: 1 });
+    const raw = await (client as any).encryption.decrypt(packets[0].content, (client as any).sessions.get('session').key);
+    expect(raw.meta.appendSystemPrompt).toBe(sentPrompt);
+  });
   it('should send a hidden recap request with the normal modes and the selected recap mode', async () => {
     // Arrange
     await start();
@@ -1603,7 +1653,8 @@ describe('Happy client protocol', () => {
     const decrypt = (packet: Json) => (client as any).encryption.decrypt(packet.content, (client as any).sessions.get('session').key);
     // Act
     await client.sendRecapRequest('session', { permissionMode: 'plan', recapMode: 'manual' });
-    await client.sendMessage('session', 'A normal message', [], { permissionMode: 'plan' });
+    // This browser changed its recap setting after the request, so its own setting applies.
+    await client.sendMessage('session', 'A normal message', [], { permissionMode: 'plan', recapChangedAt: 300 });
     // Assert
     const [request, normal] = await Promise.all(packets.map(decrypt));
     expect(request.content).toEqual({ type: 'text', text: '[rayno] Recap your previous reply.' });

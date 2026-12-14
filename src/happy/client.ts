@@ -24,6 +24,8 @@ import {
   isRig,
   isSessionArchived,
   messageMeta,
+  recapSectionOf,
+  sessionRecapSection,
   currentModel,
   currentPermission,
   normalizeMessage,
@@ -188,7 +190,7 @@ import { DirectoryApprovalError, messageError } from './errors';
 export { messageError } from './errors';
 export const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
 // The recap mode and style change only the instructions. They are not part of a message fingerprint.
-export type SendSettings = MessageSettings & { recapMode?: RecapMode; recapStyle?: string };
+export type SendSettings = MessageSettings & { recapMode?: RecapMode; recapStyle?: string; recapChangedAt?: number };
 export type BranchKind = 'fork' | 'duplicate' | 'side';
 // recap marks a hidden recap request. The user cannot see or retry its draft.
 type Outbox = { fingerprint: string; localId: string; content: string; files?: { localId: string; content: string }[]; recap?: true };
@@ -196,6 +198,8 @@ type Outbox = { fingerprint: string; localId: string; content: string; files?: {
 export class HappyClient implements DemoAdapter {
   private socket: Socket | null = null;
   private disposed = false;
+  // The recap section that `findSentModes` found. It holds text that the user wrote, so it stays in memory.
+  private sentRecaps = new Map<string, { recapPrompt: string; sentAt: number }>();
   private listeners = new Set<() => void>();
   // Each open request, and whether it only reads data. A resume cancels only the reads.
   private controllers = new Map<AbortController, boolean>();
@@ -1316,6 +1320,23 @@ export class HappyClient implements DemoAdapter {
     this.publish(id);
   }
   /**
+   * The recap section of the last message that the agent got from Rayno, without a network request.
+   * It reads the loaded history first, then the result of `findSentModes` in this page.
+   */
+  private lastSentRecap(id: string): { recapPrompt: string; sentAt: number } | undefined {
+    const rejected = new Set<string>();
+    for (const row of [...(this.messages.get(id)?.values() || [])].sort((a, b) => b.seq - a.seq)) {
+      const receipt = messageReceipt(row.raw);
+      if (receipt?.reason !== undefined) rejected.add(receipt.ref);
+      const prompt = row.raw.role === 'user' && !rejected.has(row.id) ? record(row.raw.meta).appendSystemPrompt : undefined;
+      if (prompt === undefined) continue;
+      // Another client's prompt has no Rayno recap section. The session restarts on this send anyway.
+      const recapPrompt = recapSectionOf(prompt);
+      return recapPrompt ? { recapPrompt, sentAt: row.createdAt } : undefined;
+    }
+    return this.sentRecaps.get(id);
+  }
+  /**
    * Find the modes of the last user message that carries them.
    * Long turns push that message out of the first history page, so read older pages
    * until the message or the result that this device saved before.
@@ -1343,8 +1364,10 @@ export class HappyClient implements DemoAdapter {
         const receipt = messageReceipt(row.raw);
         if (receipt?.reason !== undefined) rejected.add(receipt.ref);
         const message = normalizeMessage(row);
-        if (message?.role === 'user' && message.settings && !rejected.has(row.id))
-          return { ...message.settings, sentAt: row.createdAt, seq: row.seq };
+        if (message?.role === 'user' && message.settings && !rejected.has(row.id)) {
+          const recapPrompt = recapSectionOf(record(row.raw.meta).appendSystemPrompt);
+          return { ...message.settings, sentAt: row.createdAt, seq: row.seq, ...(recapPrompt ? { recapPrompt } : {}) };
+        }
       }
       return undefined;
     };
@@ -1369,7 +1392,10 @@ export class HappyClient implements DemoAdapter {
       cursor = next;
     }
     if (!found) return saved;
-    try { this.writeLocal(key, JSON.stringify(found)); } catch { /* Read the history again next time. */ }
+    const { recapPrompt, ...modes } = found;
+    if (recapPrompt) this.sentRecaps.set(id, { recapPrompt, sentAt: found.sentAt });
+    // Browser storage is not encrypted. The recap section can hold a voice that the user wrote.
+    try { this.writeLocal(key, JSON.stringify(modes)); } catch { /* Read the history again next time. */ }
     return found;
   }
   private async decryptMessage(source: SessionRecord, wire: Json): Promise<MessageRecord> {
@@ -1954,7 +1980,7 @@ export class HappyClient implements DemoAdapter {
     id: string,
     content: string,
     attachments: Attachment[],
-    { recapMode, recapStyle, ...options }: SendSettings,
+    { recapMode, recapStyle, recapChangedAt, ...options }: SendSettings,
     extraMeta: Json = {},
   ) {
     if (this.snapshot.offline) throw new Error('Reconnect before you send this message. Your draft stays on this device.');
@@ -1986,7 +2012,7 @@ export class HappyClient implements DemoAdapter {
       const pendingSend = this.snapshot.sessions.find((session) => session.id === id)?.messages
         .some((message) => message.delivery?.status === 'pending') === true;
       const meta = {
-        ...messageMeta(metadata, options, recapMode, recapStyle),
+        ...messageMeta(metadata, options, recapMode, recapStyle, sessionRecapSection(this.lastSentRecap(id), recapChangedAt)),
         ...deliveryMeta(metadata, source.agentState, !!(source.thinking ?? source.agentState.thinking), pendingSend),
         ...extraMeta,
       };
