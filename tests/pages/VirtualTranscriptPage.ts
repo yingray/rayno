@@ -16,13 +16,6 @@ export class VirtualTranscriptPage extends PerformancePage {
     await expect(this.input()).toBeVisible();
     await expect(this.transcript()).toBeAttached();
   }
-  async enable() {
-    await this.page.goto('/settings/appearance');
-    const toggle = this.page.getByRole('switch', { name: 'Faster long chats (preview)', exact: true });
-    await expect(toggle).toBeVisible();
-    if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  }
   async expectVirtual() {
     await expect(this.transcript()).toHaveAttribute('data-transcript-mode', 'virtual');
     await expect.poll(() => this.transcript().locator('[data-transcript-block]').count()).toBeLessThan(80);
@@ -34,16 +27,6 @@ export class VirtualTranscriptPage extends PerformancePage {
     await pin.scrollIntoViewIfNeeded();
     await pin.click();
   }
-  async readingMode(faster: boolean) {
-    await this.page.goto('/settings/appearance');
-    const toggle = this.page.getByRole('switch', { name: 'Faster long chats (preview)', exact: true });
-    await toggle.scrollIntoViewIfNeeded();
-    if (await toggle.getAttribute('aria-checked') !== String(faster)) await toggle.click();
-    await this.openSession();
-    await expect(this.transcript()).toHaveAttribute('data-transcript-mode', faster ? 'virtual' : 'full');
-  }
-  async showFull() { await this.readingMode(false); }
-  async faster() { await this.readingMode(true); }
   async firstMessage() {
     await this.messages().dispatchEvent('touchmove');
     await this.messages().evaluate(element => { element.scrollTop = 0; });

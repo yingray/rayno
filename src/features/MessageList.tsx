@@ -381,9 +381,9 @@ export const MessageList = memo(function MessageList({
   onManaged: (enabled: boolean) => void;
   onPinned: (pinned: boolean) => void;
 }) {
-  const { bubble, compactTools, faster, font, markdownLayout, notify, autoplay, agentState, metadata, ui, live, language, historyReady } = useDemo((store) => ({
+  const { bubble, compactTools, font, markdownLayout, notify, autoplay, agentState, metadata, ui, live, language, historyReady } = useDemo((store) => ({
     bubble: store.state.preferences.bubble, compactTools: store.state.preferences.compactTools,
-    faster: store.state.preferences.fasterTranscript, font: store.state.preferences.fontSize, language: store.state.preferences.language,
+    font: store.state.preferences.fontSize, language: store.state.preferences.language,
     markdownLayout: markdownElements.map(element => store.state.preferences[element.backgroundKey]).join(':'),
     ui: store.ui, live: store.live,
     historyReady: !store.live || !!store.snapshot?.histories[sessionId]?.loaded,
@@ -400,7 +400,6 @@ export const MessageList = memo(function MessageList({
     }
     return value;
   }, [ui, live, sessionId]);
-  const full = !faster;
   const [positionReady, setPositionReady] = useState(!live || !!memory.loaded);
   useEffect(() => {
     if (!live || memory.loaded) { setPositionReady(true); return; }
@@ -442,8 +441,9 @@ export const MessageList = memo(function MessageList({
     }
     return undefined;
   }, [running, activeBlock, blocks]);
-  const available = blocks.length >= 300;
-  const virtual = available && faster;
+  // A long chat mounts only the rows near the reader. A full list of that size slows each click and scroll.
+  const virtual = blocks.length >= 300;
+  const full = !virtual;
   // Every chat uses a message anchor. The row count only controls virtualization.
   useLayoutEffect(() => { onManaged(true); return () => onManaged(false); }, [onManaged]);
   const outcomes = useMemo(() => {

@@ -1,4 +1,4 @@
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, elementScroll, useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { ChatBlock } from '../data/chatBlocks';
@@ -34,6 +34,8 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
   // Scroll ownership changes before the next render or animation frame.
   const manualRef = useRef(false);
   const followFrame = useRef<number | undefined>(undefined);
+  // The offset that this component or the virtualizer wrote last. A scroll event at another offset comes from the browser.
+  const ownTop = useRef<number | undefined>(undefined);
   const generation = useRef(0), jumping = useRef(false), initialized = useRef(false);
   const saved = useRef(memory.anchor);
   const anchored = useRef(memory.anchor?.id);
@@ -60,6 +62,10 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
     scrollPaddingStart: geometry.top, scrollPaddingEnd: geometry.bottom,
     anchorTo: 'start', followOnAppend: false,
     scrollEndThreshold: 90,
+    scrollToFn: (offset, options, instance) => {
+      elementScroll(offset, options, instance);
+      ownTop.current = instance.scrollElement?.scrollTop;
+    },
     rangeExtractor: useCallback(range => {
       const extra = [...forced, ...(focused ? [focused] : [])].flatMap(id => indices.has(id) ? [indices.get(id)!] : []);
       return [...new Set([...defaultRangeExtractor(range), ...extra])].sort((a, b) => a - b);
@@ -76,7 +82,9 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
         followFrame.current = undefined;
         const element = scroll?.current;
         if (element && initialized.current && pinned.current && !manualRef.current && !jumping.current
-          && element.scrollHeight - element.clientHeight - element.scrollTop > 1) element.scrollTop = element.scrollHeight;
+          && element.scrollHeight - element.clientHeight - element.scrollTop > 1) {
+          element.scrollTop = element.scrollHeight; ownTop.current = element.scrollTop;
+        }
       });
     },
   });
@@ -159,7 +167,7 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
         virtualizer.cancelScroll();
         if (Math.abs(delta) > 1) {
           const before = element.scrollTop;
-          element.scrollTop = before + delta;
+          element.scrollTop = before + delta; ownTop.current = element.scrollTop;
           stable = Math.abs(element.scrollTop - before) < 1 ? stable + 1 : 0;
         } else stable++;
         if (stable >= 3) break;
@@ -267,13 +275,17 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
     let previousTop = element.scrollTop;
     let previousHeight = element.scrollHeight, previousClientHeight = element.clientHeight;
     let pointerActive = false;
+    let rowFrame: number | undefined;
     const save = () => { const anchor = capture(); if (anchor) persist(anchor); userScrolling.current = false; };
     const scrolled = () => {
       const gap = element.scrollHeight - element.clientHeight - element.scrollTop;
       const atEnd = gap <= 1;
       // Large browser jumps also leave follow. Small layout corrections do not claim user intent.
       const layoutChanged = element.scrollHeight !== previousHeight || element.clientHeight !== previousClientHeight;
-      const movedUp = !enabled && !layoutChanged && gap >= 90 && element.scrollTop < previousTop - 1;
+      // A scrollbar drag has no wheel or touch event. Virtual rows also move the offset themselves; those writes are not reader intent.
+      const own = ownTop.current !== undefined && Math.abs(element.scrollTop - ownTop.current) <= 2;
+      ownTop.current = undefined;
+      const movedUp = !own && !layoutChanged && gap >= 90 && element.scrollTop < previousTop - 1;
       const movedDown = element.scrollTop > previousTop + 1;
       previousTop = element.scrollTop;
       previousHeight = element.scrollHeight; previousClientHeight = element.clientHeight;
@@ -289,6 +301,11 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
       // Navigation can detach the rows before the debounced save or the child cleanup runs.
       // Keep the anchor in account memory on each scroll; only the encrypted write waits.
       if (initialized.current && !jumping.current) capture();
+      // After a far jump, the virtual rows of the new position mount after this event. Read the anchor again then.
+      if (enabled && rowFrame === undefined) rowFrame = requestAnimationFrame(() => {
+        rowFrame = undefined;
+        if (initialized.current && !jumping.current) capture();
+      });
       clearTimeout(timer); timer = window.setTimeout(save, 250);
     };
     const input = (towardEarlier = true) => {
@@ -335,7 +352,8 @@ export function TranscriptViewport({ blocks, enabled, full, scroll, pinned, cont
     element.addEventListener('touchstart', touchStart, { passive: true });
     element.addEventListener('touchmove', touchMove, { passive: true });
     return () => {
-      clearTimeout(timer); if (memory.anchor) persist(memory.anchor); generation.current++; jumping.current = false;
+      clearTimeout(timer); if (rowFrame !== undefined) cancelAnimationFrame(rowFrame);
+      if (memory.anchor) persist(memory.anchor); generation.current++; jumping.current = false;
       document.removeEventListener('keydown', browserFind);
       window.removeEventListener('pagehide', save); document.removeEventListener('visibilitychange', hidden);
       element.removeEventListener('pointerdown', pointer); element.removeEventListener('keydown', keyboard);

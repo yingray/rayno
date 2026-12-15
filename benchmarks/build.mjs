@@ -15,7 +15,12 @@ await build({
         if (!code.includes(target)) throw new Error('MessageList changed. Update the tail probe.');
         code = code.replace(target, 'blocks.slice(-60).map(renderBlock)');
       }
-      if (id.endsWith('/src/data/defaults.ts') && variant === 'virtual') code = code.replace('fasterTranscript: false', 'fasterTranscript: true');
+      // Long chats use virtual rows by default. The full and tail baselines turn that off.
+      if (id.endsWith('/src/features/MessageList.tsx') && variant !== 'virtual') {
+        const target = 'const virtual = blocks.length >= 300;';
+        if (!code.includes(target)) throw new Error('MessageList changed. Update the full-list probe.');
+        code = code.replace(target, 'const virtual = false;');
+      }
       if (id.endsWith('/src/data/subscriptions.ts')) {
         code = code.replace('const selected = selector(snapshot);',
           'globalThis.__raynoScale && globalThis.__raynoScale.selectors++; const selected = selector(snapshot);');

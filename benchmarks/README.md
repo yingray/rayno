@@ -67,7 +67,8 @@ The checked record for this evaluation is `results/2026-10-24.json`.
 The first-use demo cache follow-up is `results/2026-10-24-pwa-slim.json`.
 It keeps the before/after totals and the new HTTP request and Cache Storage records.
 
-The `virtual` variant enables the production opt-in prototype by default in an isolated build.
+Long chats use virtual rows by default. The `virtual` variant keeps that default.
+The `full` and `tail` variants turn it off in their isolated builds, so they still measure a full list.
 It uses the same pipeline, reply timer, and history loader as `full`.
 Use a free port when an existing preview owns 5196:
 

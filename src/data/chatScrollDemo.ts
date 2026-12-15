@@ -12,7 +12,7 @@ export function createChatScrollDemo(now = Date.now()): Session {
       id: `${chatScrollDemoId}-${index}`, role: 'assistant' as const,
       sentAt: now - (319 - index) * 60000,
       content: index === 319
-        ? '### Try chat scrolling\n\nAt the bottom, scroll down again: the latest button stays hidden. Scroll up a little: the button appears. Tap it or scroll back to the bottom to follow new replies.\n\nSend a message to receive a simulated reply. You can repeat these steps. Enable **Faster long chats (preview)** in Appearance to try the same flow with virtual rows.'
+        ? '### Try chat scrolling\n\nAt the bottom, scroll down again: the latest button stays hidden. Scroll up a little: the button appears. Tap it or scroll back to the bottom to follow new replies.\n\nSend a message to receive a simulated reply. You can repeat these steps. This chat is long, so Rayno mounts only the rows near your reading position.'
         : `### Scroll example ${index + 1}\n\nThis sample reply gives you room to scroll through the conversation. You can read earlier replies without a new reply pulling you back to the bottom.`,
     })),
   };

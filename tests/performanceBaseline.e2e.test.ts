@@ -18,6 +18,7 @@ test('a tool-heavy chat should report stage timings for load, reconnect, and liv
   // Act
   await workspace.loadAllHistory();
   const load = await workspace.sample();
+  await expect(page.getByText('Task 1: check the build', { exact: true })).toBeVisible();
   await workspace.resetSample();
   await server.socket!.close();
   await workspace.waitForRecovery();
@@ -28,11 +29,12 @@ test('a tool-heavy chat should report stage timings for load, reconnect, and liv
     server.setSessionActive('real-session', true);
     await server.pushReply(`Live reply ${index}`);
   }
-  // The list renders the long history again for the new replies. On a busy host this can take more than 5 s.
+  // The reader is at the first task, so the long list mounts the new replies only after a return to the latest reply.
+  // On a busy host the replies can take more than 5 s.
+  await workspace.returnToLatest();
   await expect(page.getByText('Live reply 19', { exact: true })).toBeAttached({ timeout: 30000 });
   const live = { shownAfter: Date.now() - pushed, ...await workspace.sample() };
   // Assert
-  await expect(page.getByText(/^Task \d+: check the build$/)).toHaveCount(200);
   expect(load.stages['group-chat-activity']?.count).toBeGreaterThan(0);
   expect(load.stages['visible-messages']?.count).toBeGreaterThan(0);
   expect(recovery.timeline['transport-connected']).not.toBeNull();
@@ -43,7 +45,7 @@ test('a tool-heavy chat should report stage timings for load, reconnect, and liv
   console.log('PERF_BASELINE ' + JSON.stringify(result));
 });
 
-test('a full chat should follow tall replies and preserve a manual history position', async ({ page }) => {
+test('a long chat should follow tall replies and preserve a manual history position', async ({ page }) => {
   // Arrange
   const server = new HappyServer();
   await server.install(page); await server.setWorking(false); await server.setMessages(toolHeavyHistory(120));
@@ -62,7 +64,9 @@ test('a full chat should follow tall replies and preserve a manual history posit
   await workspace.readHistory();
   const position = await workspace.conversationPosition();
   await server.pushReply('### Another tall reply\n\n' + 'A line of context.\n\n'.repeat(8));
-  await expect(page.getByRole('heading', { name: 'Another tall reply', exact: true })).toBeAttached();
+  // The long list does not mount a reply far below the reader, so the added height shows that the reply arrived.
+  await expect.poll(async () => (await workspace.conversationPosition()).remaining).toBeGreaterThan(position.remaining);
   expect((await workspace.conversationPosition()).top).toBe(position.top);
   await workspace.returnToLatest();
+  await expect(page.getByRole('heading', { name: 'Another tall reply', exact: true })).toBeVisible();
 });

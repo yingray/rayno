@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { HappyServer } from './fixtures/HappyServer';
 import { ChatScrollPage } from './pages/ChatScrollPage';
 
-async function arrange(page: import('@playwright/test').Page, count: number, faster = false) {
+async function arrange(page: import('@playwright/test').Page, count: number) {
   const server = new HappyServer();
   await server.install(page);
   await server.setWorking(false);
@@ -16,17 +16,17 @@ async function arrange(page: import('@playwright/test').Page, count: number, fas
     body: JSON.stringify({ messages: server.messages, hasMore: false }),
   }));
   const view = new ChatScrollPage(page);
-  if (faster) await view.enableFasterChats();
   await page.goto('/session/real-session');
   await expect(page.getByRole('heading', { name: `Reply ${count}`, exact: true })).toBeAttached();
   await expect.poll(async () => (await view.conversationPosition()).remaining).toBeLessThan(4);
   return { server, view };
 }
 
-for (const [count, faster] of [[40, false], [320, false], [320, true]] as const) {
-  test(`chat should keep following after a downward gesture at latest in a ${count}-reply ${faster ? 'virtual' : 'full'} session`, async ({ page }, info) => {
+// A chat of 300 or more rows mounts virtual rows. A shorter chat mounts every row.
+for (const [count, virtual] of [[40, false], [320, true]] as const) {
+  test(`chat should keep following after a downward gesture at latest in a ${count}-reply ${virtual ? 'virtual' : 'full'} session`, async ({ page }, info) => {
     // Arrange
-    const { server, view } = await arrange(page, count, faster);
+    const { server, view } = await arrange(page, count);
     // Act
     await view.scrollDownAtLatest(info.project.name === 'mobile-webkit');
     await server.pushReply('Continue following after a gesture at the bottom.\n\n' + 'New detail.\n\n'.repeat(18));
@@ -36,12 +36,12 @@ for (const [count, faster] of [[40, false], [320, false], [320, true]] as const)
     await expect(view.latestShortcut()).toHaveCount(0);
   });
   for (const size of ['desktop', '320x568', '360x640', '390x844', '430x932', '390x360', '844x390'] as const)
-  test(`chat should stop following after a small upward scroll in a ${count}-reply ${faster ? 'virtual' : 'full'} session at ${size}`, async ({ page }, info) => {
+  test(`chat should stop following after a small upward scroll in a ${count}-reply ${virtual ? 'virtual' : 'full'} session at ${size}`, async ({ page }, info) => {
     test.skip((size === 'desktop') === !!info.project.use.hasTouch, 'Run each size in its matching input projects.');
     const [width, height] = size === 'desktop' ? [1440, 900] : size.split('x').map(Number);
     await page.setViewportSize({ width, height });
     // Arrange
-    const { server, view } = await arrange(page, count, faster);
+    const { server, view } = await arrange(page, count);
     // Act: the first trackpad step can stay inside the former 90px follow threshold.
     await view.scrollUpStep(40, info.project.name === 'mobile-webkit');
     const anchor = await view.readingRow();
@@ -57,12 +57,12 @@ for (const [count, faster] of [[40, false], [320, false], [320, true]] as const)
   });
 }
 
-for (const faster of [false, true]) {
-  test(`chat scroll demo should keep latest gestures and new replies usable in ${faster ? 'virtual' : 'full'} mode across viewports`, async ({ page }, info) => {
+{
+  test('chat scroll demo should keep latest gestures and new replies usable across viewports', async ({ page }, info) => {
     test.setTimeout(90000);
     // Arrange
     const view = new ChatScrollPage(page);
-    await view.openScrollDemo(faster);
+    await view.openScrollDemo();
     const mobile = !!info.project.use.hasTouch;
     const keyboard = info.project.name === 'mobile-webkit';
     const sizes = mobile ? [[320, 568], [360, 640], [390, 844], [430, 932], [390, 360], [844, 390]] : [[1440, 900]];

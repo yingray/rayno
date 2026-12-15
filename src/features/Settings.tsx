@@ -386,13 +386,6 @@ export function Settings() {
                 <Button icon="chatbubblesOutline" onClick={() => navigate(`/session/${markdownAppearanceDemoId}?demo=1`)}>{t('Open Markdown demo')}</Button>
               </div>}
             </Group>
-            <Group label={t("Reading")}>
-              <Row icon="speedometerOutline" title={t("Faster long chats (preview)")} className={styles.readingRow}
-                subtitle={t("Render a smaller part of long chats. Turn this off to show the full transcript.")}>
-                <Toggle label={t("Faster long chats (preview)")} checked={preferences.fasterTranscript}
-                  onChange={() => dispatch({ type: 'preferences', value: { fasterTranscript: !preferences.fasterTranscript } })} />
-              </Row>
-            </Group>
             <Group label={t("Composer")}>
               <Row icon="arrowUp" title={t("Enter to send")} subtitle={t("Shift+Enter adds a new line")}>
                 <Toggle

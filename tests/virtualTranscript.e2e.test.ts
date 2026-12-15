@@ -22,7 +22,7 @@ async function arrange(page: import('@playwright/test').Page, rows = toolHeavyHi
       body: JSON.stringify({ messages: server.messages, hasMore: false }) });
   });
   const view = new VirtualTranscriptPage(page);
-  await view.enable(); await view.openSession(); await view.expectVirtual();
+  await view.openSession(); await view.expectVirtual();
   return { server, view };
 }
 
@@ -41,28 +41,6 @@ test('virtual transcript should keep every rail target while mounting a bounded 
   await view.returnToLatest();
   await expect(page.getByText('A new response while reading history', { exact: true })).toBeInViewport();
   await expect.poll(() => view.transcript().locator('[data-transcript-block]').count()).toBeLessThan(80);
-});
-
-test('virtual transcript should restore its position after a reading mode change in Settings', async ({ page }, info) => {
-  await page.setViewportSize(info.project.use.isMobile ? { width: 844, height: 600 } : { width: 1440, height: 900 });
-  // Arrange
-  const { view } = await arrange(page);
-  // Act / Assert
-  await view.jumpReply(40);
-  await expect(page.getByRole('heading', { name: 'Result 40', exact: true })).toBeInViewport();
-  const anchor = await view.readingAnchor();
-  await view.showFull();
-  await view.expectAnchor(anchor);
-  await expect(page.getByText('Task 1: check the build', { exact: true })).toBeAttached();
-  const selected = await view.transcript().evaluate(root => {
-    const rows = root.querySelectorAll('article');
-    const range = document.createRange(); range.setStartBefore(rows[0]); range.setEndAfter(rows[1]);
-    const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
-    const text = selection.toString(); selection.removeAllRanges(); return text;
-  });
-  expect(selected).toContain('Task 1'); expect(selected).toContain('Result 1');
-  await view.faster(); await view.expectAnchor(anchor);
-  await expect(page.getByText('Task 1: check the build', { exact: true })).toHaveCount(0);
 });
 
 test('virtual transcript should keep an encrypted reading anchor through navigation and reload', async ({ page }, info) => {
@@ -113,7 +91,7 @@ test('virtual transcript should preserve the visible row when older history is p
       body: JSON.stringify({ messages, hasMore: initial }) });
   });
   const view = new VirtualTranscriptPage(page);
-  await view.enable(); await view.openSession(); await view.expectVirtual();
+  await view.openSession(); await view.expectVirtual();
   await expect(page.getByRole('navigation', { name: 'Agent replies', exact: true }).getByRole('button')).toHaveCount(120);
   const earlier = page.getByRole('button', { name: 'Load earlier messages', exact: true });
   await earlier.focus();
@@ -184,7 +162,7 @@ test('virtual transcript should keep new diagram growth pinned to the latest mes
   await expect.poll(async () => (await view.conversationPosition()).remaining).toBeLessThan(4);
 });
 
-test('virtual transcript should keep Settings, tools, and send reachable across phone viewports', async ({ page }, info) => {
+test('virtual transcript should keep tools and send reachable across phone viewports', async ({ page }, info) => {
   test.skip(!info.project.use.isMobile, 'Phone interaction matrix.');
   test.setTimeout(90000);
   // Arrange
@@ -192,19 +170,6 @@ test('virtual transcript should keep Settings, tools, and send reachable across 
   // Act / Assert
   for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [390, 360], [844, 390]]) {
     await page.setViewportSize({ width, height });
-    await page.goto('/settings/appearance');
-    const toggle = page.getByRole('switch', { name: 'Faster long chats (preview)', exact: true });
-    await toggle.scrollIntoViewIfNeeded();
-    const box = (await toggle.boundingBox())!;
-    expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    await toggle.tap();
-    await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await view.openSession();
-    await expect(view.transcript()).toHaveAttribute('data-transcript-mode', 'full');
-    await view.expectNoTranscriptTools();
-    await page.goto('/settings/appearance');
-    await toggle.scrollIntoViewIfNeeded(); await toggle.tap();
     await view.openSession();
     await expect(view.transcript()).toHaveAttribute('data-transcript-mode', 'virtual');
     await view.expectNoTranscriptTools();
@@ -267,7 +232,7 @@ test('virtual transcript should fit an embedded side chat and keep its offline h
     body: JSON.stringify({ messages, hasMore: false }),
   }));
   const view = new VirtualTranscriptPage(page), side = new SideChatsPage(page);
-  await view.enable(); await side.openSession(); await side.headerButton().click();
+  await side.openSession(); await side.headerButton().click();
   view.embedded = true;
   await view.expectVirtual();
   // Act / Assert

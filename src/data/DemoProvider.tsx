@@ -136,8 +136,13 @@ export function DemoProvider({
         restored.sessions = [...restored.sessions, createToolTimelineDemo()];
       if (!restored.sessions.some(session => session.id === replyNavigatorDemoId))
         restored.sessions = [...restored.sessions, createReplyNavigatorDemo()];
-      if (!restored.sessions.some(session => session.id === chatScrollDemoId))
-        restored.sessions = [...restored.sessions, createChatScrollDemo()];
+      const scrollDemo = createChatScrollDemo();
+      const savedScrollDemo = restored.sessions.find(session => session.id === chatScrollDemoId);
+      if (!savedScrollDemo) restored.sessions = [...restored.sessions, scrollDemo];
+      // A saved copy can still name the removed reading preference. Replace only that instruction text.
+      else savedScrollDemo.messages = savedScrollDemo.messages.map(message =>
+        message.id === scrollDemo.messages.at(-1)!.id && message.role === 'assistant'
+          ? { ...message, content: scrollDemo.messages.at(-1)!.content } : message);
       const modelDemo = createModelSelectionDemo();
       const savedModelDemo = restored.sessions.find(session => session.id === modelSelectionDemoId);
       if (!savedModelDemo) restored.sessions = [...restored.sessions, modelDemo];

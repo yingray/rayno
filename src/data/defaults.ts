@@ -26,7 +26,6 @@ export const defaultPreferences: Preferences = {
   ...defaultMarkdownAppearance,
   glassStyle: 'standard',
   compactTools: false,
-  fasterTranscript: false,
   enterToSend: true,
   avatar: 'provider',
   recap: 'auto',

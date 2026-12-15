@@ -2,14 +2,10 @@ import { expect } from '@playwright/test';
 import { LiveWorkspacePage } from './LiveWorkspacePage';
 
 export class ChatScrollPage extends LiveWorkspacePage {
-  async openScrollDemo(faster = false) {
+  async openScrollDemo() {
     await this.page.goto('/session/chat-scroll-demo?demo=1');
     await expect(this.page.getByRole('heading', { name: 'Try chat scrolling', exact: true })).toBeAttached();
-    if (faster) {
-      await this.enableFasterChats(true);
-      await this.page.goto('/session/chat-scroll-demo?demo=1');
-    }
-    await expect(this.page.locator('[data-transcript-mode]')).toHaveAttribute('data-transcript-mode', faster ? 'virtual' : 'full');
+    await expect(this.page.locator('[data-transcript-mode]')).toHaveAttribute('data-transcript-mode', 'virtual');
     await expect.poll(async () => (await this.conversationPosition()).remaining).toBeLessThan(1);
   }
   async touchDownAtLatest() {
@@ -103,12 +99,6 @@ export class ChatScrollPage extends LiveWorkspacePage {
     }));
     expect(shown).toBe(false);
   }
-  async enableFasterChats(demo = false) {
-    await this.page.goto(`/settings/appearance${demo ? '?demo=1' : ''}`);
-    const toggle = this.page.getByRole('switch', { name: 'Faster long chats (preview)', exact: true });
-    if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  }
   async scrollUpStep(delta: number, keyboard = false) {
     const before = (await this.conversationPosition()).top;
     const anchor = await this.readingRow();
@@ -151,12 +141,20 @@ export class ChatScrollPage extends LiveWorkspacePage {
     if (userInput) await expect(this.latestShortcut()).toBeVisible();
   }
   async readingRow() {
-    return this.conversation().evaluate(element => {
-      const top = element.getBoundingClientRect().top + parseFloat(getComputedStyle(element).scrollPaddingTop);
+    const read = (inside: boolean) => this.conversation().evaluate((element, inside) => {
+      const box = element.getBoundingClientRect();
+      const top = box.top + parseFloat(getComputedStyle(element).scrollPaddingTop);
       const rows = [...element.querySelectorAll<HTMLElement>('article[data-message-id]')];
-      const row = rows.find(row => row.getBoundingClientRect().bottom > top + 16) || rows.at(-1)!;
-      return { id: row.dataset.messageId!, inset: row.getBoundingClientRect().top - top };
-    });
+      const row = rows.find(row => {
+        const rect = row.getBoundingClientRect();
+        return rect.bottom > top + 16 && (!inside || rect.top < box.bottom);
+      }) || (inside ? undefined : rows.at(-1));
+      return row ? { id: row.dataset.messageId!, inset: row.getBoundingClientRect().top - top } : null;
+    }, inside);
+    // Virtual rows mount after a far scroll. Until then, the rows of the earlier position are outside the viewport.
+    // A short viewport can have no row below the header. Then the first row after the header is the reading row.
+    await expect.poll(() => read(true), { timeout: 1000 }).not.toBeNull().catch(() => { /* Use the row after the header. */ });
+    return (await read(true)) || (await read(false))!;
   }
   async expectReadingRow(anchor: { id: string; inset: number }) {
     await expect.poll(() => this.conversation().evaluate((element, anchor) => {
