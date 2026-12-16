@@ -83,6 +83,7 @@ import { createPinSessionsDemo } from './pinSessionsDemo';
 import { createWorkspaceLayoutDemo } from './workspaceLayoutDemo';
 import { createMarkdownAppearanceDemo } from './markdownAppearanceDemo';
 import { createLinkBoundaryDemo } from './linkBoundaryDemo';
+import { createLoadingSessionsDemo } from './loadingSessionsDemo';
 
 export function createInitialState(now = Date.now()): DemoState {
   const sessions: Session[] = [
@@ -261,6 +262,7 @@ export function createInitialState(now = Date.now()): DemoState {
   sessions.push(createCopyRequestDemo(now));
   sessions.push(createWorkspaceLoadingDemo(now));
   sessions.push(createSyncStatusDemo(now));
+  sessions.push(...createLoadingSessionsDemo(now));
   return {
     version: 1,
     sessions,

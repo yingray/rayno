@@ -19,6 +19,7 @@ import { createFileDemo, fileDemoId } from './fileDemo';
 import { createSessionIdsDemo } from './sessionIdsDemo';
 import { createPinSessionsDemo } from './pinSessionsDemo';
 import { createSettleSessionsDemo } from './settleSessionsDemo';
+import { createLoadingSessionsDemo } from './loadingSessionsDemo';
 import { createWorkspaceLayoutDemo } from './workspaceLayoutDemo';
 import { createMarkdownAppearanceDemo, markdownAppearanceDemoId } from './markdownAppearanceDemo';
 import { createLinkBoundaryDemo, linkBoundaryDemoId } from './linkBoundaryDemo';
@@ -123,7 +124,7 @@ export function DemoProvider({
       }
       if (!restored.sessions.some(session => session.id === workspaceLoadingDemoId))
         restored.sessions = [...restored.sessions, createWorkspaceLoadingDemo()];
-      const examples = [...createWorkspaceLayoutDemo(), ...createComposerDemo(), ...createSessionIdsDemo(), createPinSessionsDemo(), ...createSettleSessionsDemo()].filter(example => !restored.sessions.some(session => session.id === example.id));
+      const examples = [...createWorkspaceLayoutDemo(), ...createComposerDemo(), ...createSessionIdsDemo(), createPinSessionsDemo(), ...createSettleSessionsDemo(), ...createLoadingSessionsDemo()].filter(example => !restored.sessions.some(session => session.id === example.id));
       if (examples.length) restored.sessions = [...restored.sessions, ...examples];
       if (!restored.sessions.some(session => session.id === markdownAppearanceDemoId))
         restored.sessions = [...restored.sessions, createMarkdownAppearanceDemo()];

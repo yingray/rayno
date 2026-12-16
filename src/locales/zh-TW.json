@@ -907,5 +907,11 @@
   "Loading file…": "正在載入檔案…",
   "This browser cannot play this file. Download it instead.": "這個瀏覽器無法播放此檔案，請改為下載。",
   "Audio {name}": "音訊 {name}",
-  "Video {name}": "影片 {name}"
+  "Video {name}": "影片 {name}",
+  "Loading sessions": "執行中對話",
+  "Loading sessions demo controls": "執行中對話範例控制",
+  "Simulated loading state · {count} loading": "模擬執行狀態 · {count} 個執行中",
+  "Start loading examples": "啟動範例對話",
+  "Finish all loading": "結束所有執行中",
+  "Open session list": "開啟對話列表"
 }

@@ -40,6 +40,7 @@ import type { TranscriptController } from './TranscriptViewport';
 import { ActivityWaiting } from './ActivityTicker';
 import { SessionGitInfo } from './SessionGitInfo';
 import { toolTimelineDemoId } from '../data/toolTimelineDemo';
+import { loadingSessionsDemoId } from '../data/loadingSessionsDemo';
 import { syncStatusDemoId } from '../data/syncStatusDemo';
 import { markdownThemeStyle } from '../data/markdownAppearance';
 import { markdownAppearanceDemoId } from '../data/markdownAppearanceDemo';
@@ -49,6 +50,7 @@ const Requests = lazy(() => import('../happy/Requests').then((module) => ({ defa
 const DemoQuestions = lazy(() => import('./DemoQuestions').then((module) => ({ default: module.DemoQuestions })));
 const DemoSyncStatus = lazy(() => import('./DemoSyncStatus').then((module) => ({ default: module.DemoSyncStatus })));
 const DemoToolTimeline = lazy(() => import('./DemoToolTimeline').then((module) => ({ default: module.DemoToolTimeline })));
+const DemoLoadingSessions = lazy(() => import('./DemoLoadingSessions').then((module) => ({ default: module.DemoLoadingSessions })));
 const WorkspaceFiles = lazy(() => import('../happy/WorkspaceFiles').then((module) => ({ default: module.WorkspaceFiles })));
 const GitChanges = lazy(() => import('./GitChanges').then((module) => ({ default: module.GitChanges })));
 
@@ -566,6 +568,7 @@ export const Chat = memo(function Chat({
               {hasRequests && <LazyBoundary><Requests sessionId={session.id} /></LazyBoundary>}
               {mode === 'demo' && session.id === questionDemoId && <LazyBoundary><DemoQuestions /></LazyBoundary>}
               {mode === 'demo' && session.id === toolTimelineDemoId && <LazyBoundary><DemoToolTimeline session={session} /></LazyBoundary>}
+              {mode === 'demo' && session.id === loadingSessionsDemoId && <LazyBoundary><DemoLoadingSessions /></LazyBoundary>}
               {mode === 'demo' && session.id === syncStatusDemoId && <LazyBoundary><DemoSyncStatus /></LazyBoundary>}
               {mode === 'demo' && session.id === markdownAppearanceDemoId && <div className={styles.activityDemo}>
                 <Button icon="colorPaletteOutline" onClick={() => navigate('/settings/appearance?demo=1#markdown')}>{t('Appearance settings')}</Button>

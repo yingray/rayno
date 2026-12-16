@@ -1,5 +1,5 @@
 import { useText } from "../i18n";
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Avatar,
@@ -14,7 +14,7 @@ import {
 import { useDemo } from '../data/store';
 import { shallowEqual } from '../data/subscriptions';
 import { titleOf } from '../data/reducer';
-import { isSessionFaded, listedSessions, sessionActivityAt, sessionGroups, sessionListOrder } from '../data/sessionList';
+import { isSessionFaded, isSessionLoading, listedSessions, partitionLoadingSessions, sessionActivityAt, sessionGroups, sessionListOrder } from '../data/sessionList';
 import type { Session, SessionListMode } from '../data/types';
 import styles from './sessions.module.css';
 import { SessionListSkeleton } from '../components/WorkspaceSkeleton';
@@ -88,7 +88,7 @@ const SessionRow = memo(function SessionRow({ session, selected, pinned, showWor
         </span>
         <span className={styles.indicator}>
           {pinned && <span className={styles.pin} role="img" aria-label={t("Pinned")} title={t("Pinned")}><Icon name="pin" size={13} /></span>}
-          {!isSessionFaded(session) && session.status === 'running' && (
+          {isSessionLoading(session) && (
             <Spinner />
           )}
           {(session.needsReply ?? session.status === 'blocked') && (
@@ -153,7 +153,10 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
     dispatch({ type: 'preferences', value: { sessionListMode } });
   }, [dispatch]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [loadingExpanded, setLoadingExpanded] = useState(true);
+  const loadingPanelId = useId();
   const list = useRef<HTMLElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const live = useDemo((store) => store.live);
   const rowObserver = useRef<{ observer: IntersectionObserver; rows: Set<Element>; visible: Map<Element, string>;
@@ -194,9 +197,13 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
   }, [searchOpen]);
   const deferredQuery = useDeferredValue(query);
   const sessions = useMemo(() => listedSessions(allSessions, archived, deferredQuery, pinned), [allSessions, archived, deferredQuery, pinned]);
-  const groups = useMemo(() => sessionGroups(sessions, mode), [mode, sessions]);
-  // The shortcut numbers follow the rows as they show now, group by group.
-  const shortcutIds = useMemo(() => sessionListOrder(sessions, groups).slice(0, 9).map(session => session.id), [groups, sessions]);
+  const { main: mainSessions, loading: loadingSessions } = useMemo(() => partitionLoadingSessions(sessions), [sessions]);
+  const groups = useMemo(() => sessionGroups(mainSessions, mode), [mode, mainSessions]);
+  // The shortcut numbers follow the rows as they show now, group by group, then any expanded loading rows.
+  const shortcutIds = useMemo(
+    () => [...sessionListOrder(mainSessions, groups), ...(loadingExpanded ? loadingSessions : [])].slice(0, 9).map(session => session.id),
+    [groups, loadingExpanded, loadingSessions, mainSessions],
+  );
   useEffect(() => publishListedOrder(shortcutIds), [shortcutIds]);
   // The live client scans an older session for unread replies only when its row shows. Report the rows on screen.
   useEffect(() => {
@@ -238,12 +245,12 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
       left = current.visible.delete(row) || left;
     }
     if (left) current.report();
-    rows.current?.querySelectorAll('[data-session-id]').forEach((row) => {
+    surface.current?.querySelectorAll('[data-session-id]').forEach((row) => {
       if (current.rows.has(row)) return;
       current.rows.add(row);
       current.observer.observe(row);
     });
-  }, [live, groups, sessions]);
+  }, [live, groups, sessions, loadingExpanded]);
   const shortcutHints = useShortcutHints();
   const actionKey = useRef(0);
   const openActions = useCallback((session: Session, anchor: HTMLElement, expanded = true) => {
@@ -291,7 +298,7 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
       : disconnected || settling.has(session.id) ? 'disabled' : 'ready';
   return (
     <section className={styles.list} aria-label={t("Session list")} ref={list}>
-      <div className={styles.surface}>
+      <div className={styles.surface} ref={surface}>
       <header className={styles.header}>
         <div className={styles.heading}>
           {searchOpen ? <div className={styles.search} data-focus-frame role="search" aria-label={t('Search sessions')}>
@@ -342,7 +349,7 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
         <span>{settleError}</span>
         <Button icon="close" variant="ghost" aria-label={t('Dismiss archive error')} onClick={() => setSettleError('')} />
       </div>}
-      <div className={styles.rows} ref={rows} aria-busy={!!loading && !allSessions.length}>
+      <div className={`${styles.rows} ${!mainSessions.length && loadingSessions.length ? styles.rowsEmpty : ''}`} ref={rows} aria-busy={!!loading && !allSessions.length}>
         {loading && !allSessions.length ? <SessionListSkeleton /> : !sessions.length ? (
           <Empty
             title={
@@ -369,10 +376,10 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
               {group && (
                 <h2 className={styles.groupLabel} title={group}>
                   <WorkspaceTag name={group} />
-                  <span className={styles.groupCount}>{sessions.filter((session) => session.project === group).length}</span>
+                  <span className={styles.groupCount}>{mainSessions.filter((session) => session.project === group).length}</span>
                 </h2>
               )}
-              {sessions
+              {mainSessions
                 .filter((session) => !group || session.project === group)
                 .map((session) => {
                   const selected = location.pathname.includes(`/session/${session.id}`);
@@ -387,6 +394,49 @@ export const SessionList = memo(function SessionList({ onSelect, onNew, searchRe
           ))
         )}
       </div>
+      {loadingSessions.length > 0 && !(loading && !allSessions.length) && (
+        <section
+          className={styles.loadingBlock}
+          data-collapsed={loadingExpanded ? undefined : 'true'}
+          aria-label={t('Loading sessions')}
+        >
+          <button
+            type="button"
+            className={styles.loadingToggle}
+            aria-expanded={loadingExpanded}
+            aria-controls={loadingPanelId}
+            onClick={() => setLoadingExpanded((open) => !open)}
+          >
+            <Spinner />
+            <span className={styles.loadingTitle}>{t('Loading sessions')}</span>
+            <span className={styles.loadingCount}>{loadingSessions.length}</span>
+            <Icon name={loadingExpanded ? 'chevronDown' : 'chevronUp'} size={14} />
+          </button>
+          {loadingExpanded && (
+            <div id={loadingPanelId} className={styles.loadingRows}>
+              {loadingSessions.map((session) => {
+                const selected = location.pathname.includes(`/session/${session.id}`);
+                const shortcut = shortcutHints ? shortcutIds.indexOf(session.id) + 1 || undefined : undefined;
+                return (
+                  <SessionRow
+                    key={session.id}
+                    session={session}
+                    selected={selected}
+                    pinned={pinned.includes(session.id)}
+                    showWorkspace
+                    menuOpen={actionSession?.session.id === session.id && actionSession.open}
+                    shortcut={shortcut}
+                    settle={settleState(session)}
+                    onSelect={selectSession}
+                    onAction={openActions}
+                    onSettle={settleSession}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       </div>
       <SessionUsage />
       <Button

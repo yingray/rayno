@@ -438,3 +438,115 @@
 
 .loadingDemo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 18px 12px; color: var(--muted); font-size: 12px; }
 .loadingDemo button { min-width: 44px; min-height: 44px; }
+
+.loadingBlock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  background: rgb(12 12 14 / 0.45);
+}
+.loadingToggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+.loadingToggle:hover {
+  background: rgb(255 255 255 / 0.04);
+  color: var(--text);
+}
+.loadingToggle:focus-visible {
+  outline: 1px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.loadingTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.loadingCount {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.loadingRows {
+  padding: 0 8px 8px;
+  max-height: min(260px, 36dvh);
+  overflow: auto;
+}
+
+@media (max-width: 767px) {
+  .surface:has(.loadingBlock) .rows::after {
+    display: none;
+  }
+  .loadingBlock {
+    margin: 8px 10px 0;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .loadingToggle {
+    padding: 8px 14px;
+    border-radius: 20px;
+  }
+  /* Keep the collapsed toggle clear of the fixed New session button on tall phone viewports. */
+  .loadingBlock[data-collapsed='true'] .loadingToggle {
+    padding-right: 76px;
+  }
+  .loadingRows {
+    padding: 0 6px 6px;
+    max-height: min(240px, 34dvh);
+  }
+  /* Lets the last loading row scroll clear of the fixed New session button. */
+  .loadingRows::after {
+    content: '';
+    display: block;
+    height: 64px;
+  }
+}
+
+@media (max-height: 600px) {
+  .rowsEmpty {
+    min-height: 0;
+  }
+  .loadingBlock[data-collapsed='true'] .loadingToggle {
+    padding-right: 14px;
+  }
+  .loadingRows {
+    max-height: none;
+    overflow: visible;
+  }
+  .loadingRows::after {
+    display: none;
+  }
+}
+
+:global(html[data-glass-style='intense']) .loadingBlock {
+  border-color: var(--glass-edge);
+}

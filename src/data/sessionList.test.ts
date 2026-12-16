@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from './fixtures';
-import { compareSessionActivity, formatSessionTimestamp, isSessionFaded, listedSessions, PINNED_SESSION_LIMIT, sessionGroups, sessionListOrder, togglePinnedSession } from './sessionList';
+import { compareSessionActivity, formatSessionTimestamp, isSessionFaded, isSessionLoading, listedSessions, partitionLoadingSessions, PINNED_SESSION_LIMIT, sessionGroups, sessionListOrder, togglePinnedSession } from './sessionList';
 
 describe('Session list presentation', () => {
   it('should sort by published activity with stable IDs and no active-first step', () => {
@@ -77,5 +77,26 @@ describe('Session list presentation', () => {
     expect(togglePinnedSession(['a'], 'b')).toEqual(['a', 'b']);
     expect(togglePinnedSession(['a', 'b'], 'a')).toEqual(['b']);
     expect(togglePinnedSession(full, 'next')).toEqual([...full.slice(1), 'next']);
+  });
+
+  it('should partition active running sessions into loading without duplicates and exclude faded sessions', () => {
+    // Arrange
+    const base = { ...createInitialState().sessions[0], archived: false, isSideChat: false, machineOffline: false };
+    const sessions = [
+      { ...base, id: 'idle-1', status: 'idle' as const },
+      { ...base, id: 'run-1', status: 'running' as const },
+      { ...base, id: 'run-archived', status: 'running' as const, archived: true },
+      { ...base, id: 'run-offline', status: 'running' as const, machineOffline: true },
+      { ...base, id: 'run-2', status: 'running' as const },
+      { ...base, id: 'blocked-1', status: 'blocked' as const },
+    ];
+    // Act
+    const { main, loading } = partitionLoadingSessions(sessions);
+    // Assert
+    expect(isSessionLoading(sessions[1])).toBe(true);
+    expect(isSessionLoading(sessions[2])).toBe(false);
+    expect(isSessionLoading(sessions[3])).toBe(false);
+    expect(loading.map(session => session.id)).toEqual(['run-1', 'run-2']);
+    expect(main.map(session => session.id)).toEqual(['idle-1', 'run-archived', 'run-offline', 'blocked-1']);
   });
 });

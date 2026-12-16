@@ -10,6 +10,19 @@ export function compareSessionActivity(a: Session, b: Session): number {
 export const isSessionFaded = (session: Session) =>
   session.archived || (session.machineOffline ?? session.status === 'offline');
 
+export const isSessionLoading = (session: Session) =>
+  !isSessionFaded(session) && session.status === 'running';
+
+export function partitionLoadingSessions(sessions: Session[]): { main: Session[]; loading: Session[] } {
+  const main: Session[] = [];
+  const loading: Session[] = [];
+  for (const session of sessions) {
+    if (isSessionLoading(session)) loading.push(session);
+    else main.push(session);
+  }
+  return { main, loading };
+}
+
 export function formatSessionTimestamp(timestamp: number, now: number): string {
   const time = Math.min(timestamp, now);
   const age = now - time;
